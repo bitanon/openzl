@@ -19,7 +19,7 @@ Future<void> main() async {
   // features, in README order
   await codecApi();
   graphsApi();
-  limitsApi();
+  await limitsApi();
 
   // how applications use them
   await scenarios();

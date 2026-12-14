@@ -36,7 +36,7 @@ OpenZL library or build step. Its only dependencies are
 | :-: | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 🧬  | **Format-aware graphs**            | Automatic selection weighs constants, bit packing, 8, 16 and 32-bit delta pipelines and LZ4 for each 1 MiB block, and keeps the smallest, metadata included. Explicit graphs add record transposition and Zstandard. |
 | 🤝  | **Interoperable with Meta OpenZL** | Checked in both directions against Meta's C library at a pinned revision: its frames decode here, and it decodes the frames written here. See [testing](#-testing-and-reliability).                                  |
-| 🛡️  | **Bounded decoding**               | Lengths are checked before anything is allocated, the output and every intermediate stream stay within `maxOutputSize`, and corrupt or unsupported frames raise `FormatException`.                                   |
+| 🛡️  | **Bounded decoding**               | Lengths are checked before anything is allocated, the output stays within `maxOutputSize`, transform work stays in proportion to the output, and corrupt or unsupported frames raise `FormatException`.              |
 | ✅  | **Checksummed**                    | XXH3 checksums of the header, each compressed block and the content are written by default, and always verified when a frame carries them.                                                                           |
 | 🌍  | **Runs on every platform**         | Pure Dart with no FFI or native build, so the same code runs on the VM, Flutter mobile and desktop, and the web (dart2js and dart2wasm).                                                                             |
 | 🔌  | **A `dart:convert` codec**         | `OpenZLCodec` is a standard `Codec`: fuse it with `utf8`, or transform a file stream with `openzl.encoder` and `openzl.decoder`.                                                                                     |
@@ -60,30 +60,44 @@ Full API reference:
 ## ⚡ Quickstart
 
 The `openzl` codec compresses with automatic graph selection and both
-checksums, and decodes any frame this package supports:
+checksums, and decodes any frame this package supports. Here it compresses
+a list of timestamps:
 
 <!-- file: example/openzl_example.dart -->
 
 ```dart
-import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:openzl/openzl.dart';
 
 void main() {
-  final input = utf8.encode('sensor=7 reading=42\n' * 1000);
+  // 1000 timestamps, one minute apart, as 32-bit integers
+  final times = Uint32List.fromList([
+    for (var i = 0; i < 1000; i++) 1767225600 + 60 * i,
+  ]);
+  final input = Uint8List.sublistView(times);
 
   // Compress the bytes into one OpenZL frame, then restore them
   final frame = openzl.encode(input);
   final restored = openzl.decode(frame);
 
-  print('${input.length} bytes compressed to ${frame.length} bytes');
-  print(utf8.decode(restored).split('\n').first);
+  final percent = 100 * frame.length / input.length;
+  print('${input.length} bytes => ${frame.length} bytes >>> $percent%');
+  print('${restored.length} bytes restored');
 }
 ```
 
-It prints `20000 bytes compressed to 141 bytes`, then the first line. The
-program is also in the
-[example](https://github.com/bitanon/openzl/tree/main/example) folder.
+It prints:
+
+```text
+4000 bytes => 46 bytes ~ 1.15%
+4000 bytes restored
+```
+
+Zstandard alone makes these bytes larger, 4,010 bytes: it looks for
+repeated byte strings, and no value repeats. OpenZL reads the bytes as
+32-bit integers and stores the step between them. The program is also in
+the [example](https://github.com/bitanon/openzl/tree/main/example) folder.
 
 ## 🍳 Usage
 
@@ -121,7 +135,8 @@ final restored = await File('readings.txt.ozl')
 ```
 
 The stream adapters collect the whole input and convert it when the stream
-closes, so their memory use grows with the input.
+closes, so their memory use grows with the input. With `maxInputSize` set,
+a stream fails at the chunk that passes the limit instead.
 
 ### Options
 
@@ -134,6 +149,7 @@ const codec = OpenZLCodec(
   recordWidth: 3, // bytes per record, for transpose
   checksum: false, // omit the XXH3 checksums
   maxOutputSize: 8 << 20, // decode at most 8 MiB
+  maxInputSize: 64 << 20, // take at most 64 MiB of data or frame
 );
 ```
 
@@ -165,6 +181,14 @@ Record widths range from 1 to 1,048,576 bytes and default to 4. Incomplete
 records or `delta32` words cause an `ArgumentError`. Automatic selection
 uses sampling to skip unlikely candidates. Explicit graphs can expand data.
 
+Automatic selection does not try Zstandard, which is slower, so on text it
+picks LZ4. For text and other data without fixed-width numbers,
+`OpenZLGraph.zstd` writes frames about a third smaller, and half on
+repetitive logs: Zstandard's output plus about 25 bytes of frame and
+checksums. Meta's C library also compresses such data to about Zstandard's
+size; OpenZL's gains come from structure, such as the numbers in the
+[Quickstart](#-quickstart).
+
 ## 📏 Compatibility and limits
 
 - Writes version 28 frames with one serial input and blocks up to 1 MiB.
@@ -181,6 +205,13 @@ uses sampling to skip unlikely candidates. Explicit graphs can expand data.
 - `OpenZLDecoder(maxOutputSize: 8 << 20)` limits output to 8 MiB. The
   default limit is 256 MiB. Intermediate decoded streams must fit the
   remaining output budget. Choose a limit appropriate to your application.
+- Each transform counts the bytes it writes plus 4 KiB, and the transforms
+  of a frame may count at most eight times its output size plus 64 KiB.
+  Meta's C library writes each byte at most three times and this encoder at
+  most four, in few large blocks, so the limit rejects only frames built to
+  waste decoding time, which the C library would decode.
+- `maxInputSize` limits the input of each conversion: the data to encode
+  or the frame to decode. There is no limit by default.
 - XXH3 header, block and content checksums are enabled by default. To omit
   them use `OpenZLCodec(checksum: false)`. The decoder always checks any
   checksums present. They detect corruption and do not authenticate data.
@@ -196,8 +227,9 @@ uses sampling to skip unlikely candidates. Explicit graphs can expand data.
   an untrusted source matters, authenticate them, for example with an HMAC
   from [hashlib](https://pub.dev/packages/hashlib) or an AEAD cipher from
   [cipherlib](https://pub.dev/packages/cipherlib).
-- **Bound untrusted streams yourself.** The stream adapters buffer the
-  whole input before they convert it, and they have no input limit.
+- **Limit untrusted streams.** The stream adapters buffer the whole input
+  before they convert it. Set `maxInputSize`, and a stream fails at the
+  chunk that passes it.
 - **Keep secrets and attacker data in separate frames.** When a secret and
   data an attacker controls are compressed together, the frame size reveals
   the secret, as in the CRIME and BREACH attacks.
@@ -214,11 +246,11 @@ Expected frames come from Meta's C library, never from this package's own
 output, so an encoder and decoder that agree only with each other cannot
 pass.
 
-- **Reference frames.** 15 frames written by
+- **Reference frames.** 27 frames written by
   [Meta OpenZL at eff3d2c8](https://github.com/meta/openzl/tree/eff3d2c8db854108e8b5b6ce178a41640740f3c9),
-  in format versions 8, 12, 14, 21 and 28, with and without checksums,
-  decode to their original bytes, and the encoder reproduces 7 of them byte
-  for byte.
+  in 14 format versions from 8 to 28, on both sides of each version where
+  the format changes, with and without checksums, decode to their original
+  bytes, and the encoder reproduces 7 of them byte for byte.
 - **Both directions against the C library.** The
   [interoperability check](#interoperability-check) regenerates every
   reference frame with the C library and has it decode 336 frames from this
@@ -569,7 +601,7 @@ cc -I"$REF/include" -I"$REF/src" tool/reference.c "$REF/libopenzl.a" \
 dart run tool/check_reference.dart build/reference
 ```
 
-It prints `Verified 15 C fixtures and 336 Dart frames.` The three arguments
+It prints `Verified 27 C fixtures and 336 Dart frames.` The three arguments
 to the C program select a graph, frame version and checksum flags, and it
 reads and writes hex. For example, `echo 616263 | build/reference 0 28 3`
 writes the stored frame for `abc` with both checksums. A graph of `-1`

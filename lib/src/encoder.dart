@@ -10,6 +10,7 @@ final class OpenZLEncoder extends _Converter {
     this.graph = OpenZLGraph.auto,
     this.checksum = true,
     this.recordWidth = 4,
+    this.maxInputSize,
   });
 
   /// Bytes per record for [OpenZLGraph.transpose], from 1 to 1 MiB.
@@ -22,11 +23,23 @@ final class OpenZLEncoder extends _Converter {
   /// Whether to include header, compressed and uncompressed checksums.
   final bool checksum;
 
+  /// Maximum input size in bytes, or null for no limit below 4 GiB. Larger
+  /// input throws [ArgumentError]. A chunked conversion throws on the chunk
+  /// that passes the limit, before buffering it.
   @override
-  Uint8List convert(List<int> input) {
-    if (input.length >= 0xffffffff) {
+  final int? maxInputSize;
+
+  @override
+  void _checkInput(int length) {
+    if (_exceeds(length)) throw ArgumentError('Input exceeds limit');
+    if (length >= 0xffffffff) {
       throw ArgumentError('Input too large for a 32-bit size');
     }
+  }
+
+  @override
+  Uint8List convert(List<int> input) {
+    _checkInput(input.length);
     if (graph == OpenZLGraph.delta32 && input.length % 4 != 0) {
       throw ArgumentError('delta32 requires a multiple of four bytes');
     }

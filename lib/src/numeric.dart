@@ -121,8 +121,10 @@ _Plan? _differences(
     for (; i <= count; i++) {
       if (_read(bytes, i * width, width) != (prev + step * i) & mask) break;
     }
+    // Packing the deltas takes at least one bit each, even a zero stride's.
     final firstZ = (step & sign) == 0 ? step * 2 : (mask - step) * 2 + 1;
-    if (i > count && count * firstZ.bitLength > 8 * (width + 4)) {
+    final strideBits = firstZ == 0 ? 1 : firstZ.bitLength;
+    if (i > count && count * strideBits > 8 * (width + 4)) {
       final stride = Uint8List(width);
       _put(ByteData.sublistView(stride), 0, width, step);
       return _Plan(stride, [

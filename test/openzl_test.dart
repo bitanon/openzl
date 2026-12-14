@@ -47,6 +47,26 @@ void main() {
       expect(codec.encode(input), frame);
       expect(codec.decode(frame), input);
     });
+    test('a repeated word is a constant stride of zero', () {
+      // Built from wire_format.h: a struct of the word's width, repeated
+      // as a constant, then delta from the first word over a zero stride.
+      // Verified by the C decoder. 4098 bytes rule out 32-bit words.
+      for (final (input, frame) in [
+        (
+          '01020304' * 16384,
+          'dca5b1d7000181800406010086162290000b000103000000000404ff7f'
+              '010203040000000000',
+        ),
+        (
+          '0102' * 2049,
+          'dca5b1d70001832006010086162290000b00010100000000020280100102000000',
+        ),
+      ]) {
+        const codec = OpenZLCodec(checksum: false);
+        expect(codec.encode(fromHex(input)), fromHex(frame));
+        expect(codec.decode(fromHex(frame)), fromHex(input));
+      }
+    });
     test('little-endian numeric conversion', () {
       // Two LE16 words with numeric to serial and serial to numeric nodes.
       expect(
@@ -67,7 +87,7 @@ void main() {
     for (final graph in OpenZLGraph.values) {
       test('$graph lengths, byte offsets and checksums', () {
         final random = Random(97);
-        for (final n in [
+        final sizes = [
           0,
           1,
           4,
@@ -85,7 +105,8 @@ void main() {
           1024,
           65536,
           131080,
-        ]) {
+        ];
+        for (final n in sizes) {
           if ((graph == OpenZLGraph.delta32 ||
                   graph == OpenZLGraph.transpose) &&
               n % 4 != 0) {
@@ -185,6 +206,28 @@ void main() {
       ]).transform(openzl.encoder).single;
       final stream = Stream<List<int>>.fromIterable(packed.map((v) => [v]));
       expect(await stream.transform(openzl.decoder).single, input);
+    });
+    test('a last slice ends a chunked conversion', () {
+      final input = utf8.encode('last slice ' * 10);
+      final chunks = <List<int>>[];
+      openzl.encoder.startChunkedConversion(
+          ChunkedConversionSink<List<int>>.withCallback(chunks.addAll),
+        )
+        ..add(input.sublist(0, 4))
+        ..addSlice(input, 4, input.length, true)
+        ..close(); // Already closed: nothing more is sent.
+      expect(chunks, [openzl.encode(input)]);
+    });
+    test('Zstandard output keeps no decoder slack', () {
+      // The C encoder's 120-byte Zstandard frame. The Zstandard decoder
+      // leaves a block of slack after its output; keeping it would hold
+      // 128 KiB for every small block. Outputs keep at most their own size.
+      final (_, _, _, raw, encoded, _) = openzlVectors.firstWhere(
+        (v) => v.$1 == 4 && v.$2 == 28,
+      );
+      final decoded = openzl.decode(fromHex(encoded));
+      expect(decoded, fromHex(raw));
+      expect(decoded.buffer.lengthInBytes, lessThanOrEqualTo(240));
     });
     test('stored output owns its data', () {
       final input = <int>[1, 2, 3];

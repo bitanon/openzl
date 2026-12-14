@@ -1,3 +1,34 @@
+# _next_
+
+Bounded decoding work and stream input, and smaller frames for repeated
+words.
+
+- 💥 **Breaking Changes**
+  - The decoder bounds the work of a frame's transforms: each counts the
+    bytes it writes plus 4 KiB, up to eight times the output size plus
+    64 KiB. Frames that need more, in any version from 8 to 28, are now
+    rejected with `FormatException`: a 471-byte frame of 61 delta passes
+    over a 64 MiB constant took 8.6 seconds to decode, and a 1 MiB frame of
+    one-byte Zstandard blocks 24 seconds. Meta's C library decodes such
+    frames, but neither it nor this encoder writes them.
+- ✨ **New**
+  - `maxInputSize` on `OpenZLCodec`, `OpenZLEncoder` and `OpenZLDecoder`
+    limits the input of a conversion. Larger input throws, and a stream
+    fails at the chunk that passes the limit instead of buffering on.
+- 🔧 **Improvements**
+  - A repeated 16- or 32-bit word compresses to a constant stride: 1 MiB of
+    one repeated word now takes 48 bytes instead of 4,158.
+- 🐛 **Fixes**
+  - A small Zstandard block no longer keeps the decoder's 128 KiB of slack
+    after its output, which a frame of many such blocks multiplied.
+  - Chunked conversions and stream adapters reject values outside 0 to 255
+    with `ArgumentError`, as `convert` does. They kept only the low byte:
+    `[300, 1]` was encoded as `[44, 1]`.
+- 📝 **Documentation**
+  - The Quickstart compresses timestamps, 4,000 bytes to 46, which
+    Zstandard alone cannot compress. The README says that text compresses
+    best with `OpenZLGraph.zstd`.
+
 # 0.1.0
 
 The first release: pure Dart OpenZL compression that writes version 28

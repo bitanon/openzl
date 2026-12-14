@@ -5,9 +5,9 @@ import 'package:openzl/openzl.dart';
 
 import 'harness.dart';
 
-// README "Compatibility and limits": the output limit, frames without
-// checksums, and the documented errors.
-void limitsApi() {
+// README "Compatibility and limits": the output and input limits, frames
+// without checksums, and the documented errors.
+Future<void> limitsApi() async {
   section('Compatibility and limits');
   final bytes = utf8.encode(text);
   final frame = openzl.encode(bytes);
@@ -18,6 +18,28 @@ void limitsApi() {
   final tight = OpenZLCodec(maxOutputSize: bytes.length - 1);
   check('codec.maxOutputSize', tight.maxOutputSize, bytes.length - 1);
   checkThrows<FormatException>('beyond the limit', () => tight.decode(frame));
+
+  // The input limit applies to both directions and stops a stream at the
+  // chunk that passes it.
+  final capped = OpenZLCodec(maxInputSize: frame.length);
+  check('codec.maxInputSize', capped.maxInputSize, frame.length);
+  check('encoder.maxInputSize', capped.encoder.maxInputSize, frame.length);
+  check('decoder.maxInputSize', capped.decoder.maxInputSize, frame.length);
+  check('frame within it', same(capped.decode(frame), bytes), true);
+  checkThrows<ArgumentError>('input beyond it', () => capped.encode(bytes));
+  checkThrows<FormatException>(
+    'frame beyond it',
+    () => OpenZLDecoder(maxInputSize: frame.length - 1).convert(frame),
+  );
+  final streamed = await _streamError(capped.encoder, [
+    bytes.sublist(0, 7),
+    bytes.sublist(7),
+  ]);
+  check('stream beyond it', streamed is ArgumentError, true);
+  final notByte = await _streamError(openzl.encoder, [
+    [1, 300],
+  ]);
+  check('stream of a non-byte', notByte is ArgumentError, true);
 
   final plain = const OpenZLCodec(checksum: false).encode(bytes);
   check('checksum: false is smaller', plain.length < frame.length, true);
@@ -46,3 +68,13 @@ void limitsApi() {
     () => const OpenZLDecoder(maxOutputSize: -1).convert(frame),
   );
 }
+
+/// The error that [chunks] streamed through [converter] end with, if any.
+Future<Object?> _streamError(
+  Converter<List<int>, List<int>> converter,
+  List<List<int>> chunks,
+) =>
+    Stream.fromIterable(chunks)
+        .transform(converter)
+        .toList()
+        .then<Object?>((_) => null, onError: (Object e) => e);

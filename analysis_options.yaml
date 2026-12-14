@@ -35,3 +35,6 @@ analyzer:
     strict-raw-types: true
   exclude:
     - build/**
+
+formatter:
+  trailing_commas: preserve

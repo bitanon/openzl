@@ -20,7 +20,13 @@ description: "Add or extend an OpenZL transform, decoding path or compression gr
    version and header in `_restore`. Check the computed output against the
    remaining budget before allocating. Track the new type and width, including
    conversions that return the input view. Leave checksum verification at
-   the frame and block boundaries.
+   the frame and block boundaries. A transform that writes a new buffer is
+   charged the bytes it writes plus 4 KiB against the frame's work limit,
+   eight times the output plus 64 KiB: the C library's graphs write each
+   byte at most three times and this encoder's four. A plan that writes
+   more, or a transform with a higher fixed cost than a Zstandard call,
+   needs those constants revisited. Return an output that owns its buffer,
+   or one at most twice its size: blocks keep their outputs until the end.
 4. For encoding, build `_Plan` in **decoder order**. A transform applied first
    during encoding goes last in the plan. In automatic mode compare the
    whole plan size including headers against the stored candidate. Account

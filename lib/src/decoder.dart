@@ -8,16 +8,33 @@ part of '../openzl.dart';
 /// Only linear graphs of supported standard transforms are accepted.
 /// Invalid or unsupported frames throw [FormatException]. Checksums are
 /// verified whenever present, regardless of the encoding configuration.
+/// Each transform counts the bytes it writes plus 4 KiB, and the transforms
+/// of a frame may count at most eight times its output size plus 64 KiB,
+/// which keeps decoding time in proportion to the output.
 final class OpenZLDecoder extends _Converter {
-  /// Creates a decoder with an inclusive output limit in bytes.
-  const OpenZLDecoder({this.maxOutputSize = 256 << 20});
+  /// Creates a decoder with inclusive output and input limits in bytes.
+  const OpenZLDecoder({this.maxOutputSize = 256 << 20, this.maxInputSize});
 
   /// Maximum decoded size. Also bounds transform expansion within a block.
   final int maxOutputSize;
 
+  /// Maximum frame size in bytes, or null for no limit. A larger frame
+  /// throws [FormatException]. A chunked conversion throws on the chunk
+  /// that passes the limit, before buffering it.
+  @override
+  final int? maxInputSize;
+
+  @override
+  void _checkInput(int length) {
+    if (_exceeds(length)) {
+      throw const FormatException('OpenZL input exceeds limit');
+    }
+  }
+
   @override
   Uint8List convert(List<int> input) {
     if (maxOutputSize < 0) throw ArgumentError('Negative output limit');
+    _checkInput(input.length);
     final r = _Reader(_bytes(input));
     final version = r.read32() - _magic;
     if (version < 8 || version > _version) {
@@ -49,6 +66,12 @@ final class OpenZLDecoder extends _Converter {
     Uint8List? first;
     var remaining = size;
     var copyFirst = false;
+    // Each transform may write up to the remaining output, a block may chain
+    // 64 of them, and a frame may hold any number of blocks. Bound their
+    // total work instead, counting the bytes each transform writes plus a
+    // fixed cost. Real graphs write each byte a few times, the C library's
+    // at most three and this encoder's four, in few large blocks.
+    var work = size * 8 + _workAllowance;
     do {
       final start = modern ? r.pos : 0;
       final count = version == 8 ? r.byte() : r.varint();
@@ -72,9 +95,10 @@ final class OpenZLDecoder extends _Converter {
           throw const FormatException('Invalid block checksum');
         }
       }
-      final block = n == 0
-          ? payload
-          : _restore(payload, nodes, headers, version, remaining);
+      final (block, left) = n == 0
+          ? (payload, work)
+          : _restore(payload, nodes, headers, version, remaining, work);
+      work = left;
       _checkSize(block.length, remaining);
       if (content != null && content != hash32(block)) {
         throw const FormatException('Invalid content checksum');
@@ -123,18 +147,26 @@ List<(int, int)> _nodes(_Reader r, int n, int version) {
 
 enum _Type { serial, numeric, structure }
 
-Uint8List _restore(
+// The work a transform costs beyond the bytes it writes: about the time a
+// Zstandard call takes to start, and allowed 16 times in any frame.
+const _transformCost = 4 << 10, _workAllowance = 64 << 10;
+
+// Undoes a block's transforms, each writing at most [limit] bytes and all
+// together at most [work]. Returns the block and the work left.
+(Uint8List, int) _restore(
   Uint8List data,
   List<(int, int)> nodes,
   List<Uint8List> headers,
   int version,
   int limit,
+  int work,
 ) {
   var width = 1;
   var type = _Type.serial;
   for (var i = 0; i < nodes.length; i++) {
     final id = nodes[i].$1;
     final h = headers[i];
+    final input = data;
     final need = switch (id) {
       _zigzag || _delta || _toNum || _structToNum => _Type.numeric,
       _constantFixed ||
@@ -247,6 +279,13 @@ Uint8List _restore(
       default:
         throw FormatException('Unsupported OpenZL transform $id');
     }
+    // Conversions relabel their input; every other transform writes anew.
+    if (!identical(data, input)) {
+      work -= data.length + _transformCost;
+      if (work < 0) {
+        throw const FormatException('OpenZL transforms exceed work limit');
+      }
+    }
     if (data.length % width != 0 ||
         (type == _Type.numeric && !const [1, 2, 4, 8].contains(width))) {
       throw const FormatException('Invalid element width');
@@ -255,7 +294,7 @@ Uint8List _restore(
   if (type != _Type.serial) {
     throw const FormatException('Expected serial output');
   }
-  return data;
+  return (data, work);
 }
 
 Uint8List _decodeZstd(_Reader r, int version, int limit) {
@@ -292,9 +331,15 @@ Uint8List _decodeZstd(_Reader r, int version, int limit) {
       : (Uint8List(r.data.length - start + 4)
           ..setAll(0, const [40, 181, 47, 253])
           ..setRange(4, r.data.length - start + 4, r.data, start));
+  final Uint8List out;
   try {
-    return const ZstdCodec().decode(frame, maxOutputLength: size);
+    out = const ZstdCodec().decode(frame, maxOutputLength: size);
   } on ZstdException {
     throw const FormatException('Corrupt Zstandard payload');
   }
+  // The output is a view with up to a 128 KiB block of slack after it. Copy
+  // a small output, so a frame of small blocks does not keep the slack.
+  return out.buffer.lengthInBytes > 2 * out.length
+      ? Uint8List.fromList(out)
+      : out;
 }
