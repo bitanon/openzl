@@ -1,4 +1,4 @@
-# _next_
+# 0.2.0
 
 Bounded decoding work and stream input, smaller frames for repeated
 words, and faster encoding on the Dart VM.

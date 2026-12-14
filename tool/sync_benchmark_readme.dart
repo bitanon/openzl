@@ -10,11 +10,17 @@ const _end = '<!-- end BENCHMARK.md -->';
 String embedBenchmark(String readme, String report) {
   final start = readme.indexOf(_start);
   final end = readme.indexOf(_end);
-  if (start < 0 || end < start ||
-      start != readme.lastIndexOf(_start) || end != readme.lastIndexOf(_end)) {
-    throw const FormatException('Expected one ordered pair of benchmark markers');
+  if (start < 0 ||
+      end < start ||
+      start != readme.lastIndexOf(_start) ||
+      end != readme.lastIndexOf(_end)) {
+    throw const FormatException(
+      'Expected one ordered pair of benchmark markers',
+    );
   }
-  if (report.trim().isEmpty || report.contains(_start) || report.contains(_end)) {
+  if (report.trim().isEmpty ||
+      report.contains(_start) ||
+      report.contains(_end)) {
     throw const FormatException('Empty or nested benchmark report');
   }
   final eol = readme.startsWith('\r\n', start + _start.length) ? '\r\n' : '\n';
