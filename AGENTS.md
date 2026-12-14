@@ -71,17 +71,29 @@ Each shared skill reads this repository's notes in
 
 ## Layout
 
-- `lib/openzl.dart`: the public library: `openzl`, `OpenZLGraph`,
-  `OpenZLCodec`, the private converter base and input check. The rest of
-  `lib/src/` are its `part`s, so their private names are shared, except
-  `checksum.dart`, a library of its own so tests reach both hash paths.
-- `lib/src/encoder.dart`: `OpenZLEncoder`, graph selection per 1 MiB block
-  and the block prefix; it writes version 28.
-- `lib/src/decoder.dart`: `OpenZLDecoder`, frame and block parsing, the
-  transform chain and the Zstandard frame check; it reads versions 8–28.
-- `lib/src/wire.dart` (transform IDs, the byte reader, varints),
-  `numeric.dart` (bit packing, deltas, ZigZag, transposition), `lz4.dart`
-  (LZ4 blocks), `checksum.dart` (the low 32 bits of XXH3).
+- `lib/openzl.dart`: only exports, with `show`, the public API: `openzl`
+  and `OpenZLCodec` (`src/codec.dart`), `OpenZLGraph` (`src/graph.dart`),
+  `OpenZLEncoder` (`src/encoder.dart`: input checks and 1 MiB blocks; it
+  writes version 28) and `OpenZLDecoder` (`src/decoder.dart`: limits and
+  the block loop; it reads versions 8–28). Every file in `lib/src/` is a
+  library of its own; a name not in those `show` lists is internal.
+- `lib/src/core/`: `format.dart` (magic, version, `TransformId`),
+  `reader.dart` and `writer.dart` (bytes and varints), `limits.dart` (input
+  and output limits, the decoder's `WorkBudget`), `converter.dart`
+  (`ByteConverter`, the base of both converters, which keeps their common
+  supertype and its chunked sink), `checksum.dart` (the low 32 bits of
+  XXH3).
+- `lib/src/algorithms/`: one file per transform family, both directions:
+  `bitpack`, `constant`, `delta` (delta and ZigZag), `lz4`, `transpose`,
+  `zstd`.
+- `lib/src/encoding/`: `header.dart` and `block.dart` (the bytes of the
+  frame header and of each block), `plan.dart` (a block's graph and its
+  prefix bytes), `select.dart` (graph selection), `numeric.dart` (the
+  stride and delta candidates).
+- `lib/src/decoding/`: `header.dart` and `block.dart` (reading the frame
+  header and each block), `nodes.dart` (a block's transform table),
+  `restore.dart` (the transform chain: stream kinds and element widths),
+  `transforms.dart` (each transform's checks, then its algorithm).
 - `test/`: `openzl_test.dart` (known answers, round trips, streams),
   `decoder_test.dart` (rejection, truncation, mutation),
   `fixtures/openzl_vectors.dart` (frames from the C library); the layout
@@ -134,6 +146,10 @@ If a task requires breaking one, the task is wrong: stop and say so.
 - **Bytes in, bytes out:** public converters take `List<int>` and return
   `Uint8List`. Respect typed-data view offsets (`sublistView`, never a bare
   `.buffer`), and never return a view of the caller's input.
+- **Readable `lib/`:** simple code over clever code. One concern per file,
+  and short files: split one that grows long. Every `if`, `else`, `for` and
+  `while` body is a braced block on its own lines, even a lone `return` or
+  `throw`.
 - **Errors:** messages say what is wrong, not the data
   (`'Invalid LZ4 match'`); tests match the whole text with `throwsWith`.
 - **Tests:** written and run as the `testing` skill describes (references

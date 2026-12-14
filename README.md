@@ -205,8 +205,9 @@ size; OpenZL's gains come from structure, such as the numbers in the
 - `OpenZLDecoder(maxOutputSize: 8 << 20)` limits output to 8 MiB. The
   default limit is 256 MiB. Intermediate decoded streams must fit the
   remaining output budget. Choose a limit appropriate to your application.
-- Each transform counts the bytes it writes plus 4 KiB, and the transforms
-  of a frame may count at most eight times its output size plus 64 KiB.
+- Each transform that writes bytes counts them plus 4 KiB, and the
+  transforms of a frame may count at most eight times its output size plus
+  64 KiB.
   Meta's C library writes each byte at most three times and this encoder at
   most four, in few large blocks, so the limit rejects only frames built to
   waste decoding time, which the C library would decode.

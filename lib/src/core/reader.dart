@@ -1,43 +1,21 @@
 // Copyright (c) 2026, Sudipto Chandra
 // All rights reserved. Check LICENSE file for details.
 
-part of '../openzl.dart';
+import 'dart:typed_data';
 
-// See src/openzl/common/wire_format.h in meta/openzl.
-const _magic = 0xd7b1a5c0;
-const _version = 28;
-const _blockSize = 1 << 20;
-const _delta = 1, _transpose = 2, _zigzag = 3, _toStruct = 5, _fromStruct = 6;
-const _structToNum = 7, _numToStruct = 8, _toNum = 9, _fromNum = 10;
-const _zstd = 22, _zstdFixed = 23, _packBytes = 27, _packInts = 28;
-const _constant = 44, _constantFixed = 45, _lz4 = 62;
+/// Reads the bytes of a frame in order. Reading past the end throws
+/// [FormatException].
+final class ByteReader {
+  /// Reads [data] from its start.
+  ByteReader(this.data);
 
-void _write32(List<int> out, int value) {
-  out.add(value & 255);
-  out.add((value >>> 8) & 255);
-  out.add((value >>> 16) & 255);
-  out.add((value >>> 24) & 255);
-}
-
-void _writeVarint(List<int> out, int n) {
-  while (n >= 128) {
-    out.add(128 | (n & 127));
-    n >>>= 7;
-  }
-  out.add(n);
-}
-
-List<int> _varint(int n) {
-  final bytes = <int>[];
-  _writeVarint(bytes, n);
-  return bytes;
-}
-
-final class _Reader {
-  _Reader(this.data);
+  /// The bytes being read.
   final Uint8List data;
+
+  /// The position of the next byte to read.
   int pos = 0;
 
+  /// Reads one byte.
   int byte() {
     if (pos == data.length) {
       throw const FormatException('Truncated OpenZL frame');
@@ -45,6 +23,7 @@ final class _Reader {
     return data[pos++];
   }
 
+  /// Reads [size] bytes as a view of [data].
   Uint8List take(int size) {
     final start = pos;
     if (size > data.length - start) {
@@ -54,6 +33,7 @@ final class _Reader {
     return Uint8List.sublistView(data, start, pos);
   }
 
+  /// Reads a little-endian 32-bit integer.
   int read32() {
     final p = pos;
     if (data.length - p < 4) {
@@ -66,6 +46,7 @@ final class _Reader {
         (data[p + 3] << 24);
   }
 
+  /// Reads an unsigned varint of at most 32 bits.
   int varint() {
     var value = 0;
     for (var shift = 0; ; shift += 7) {
@@ -74,26 +55,29 @@ final class _Reader {
         throw const FormatException('Oversized varint');
       }
       value |= (b & 127) << shift;
-      if (b < 128) return value;
+      if (b < 128) {
+        return value;
+      }
     }
   }
 
+  /// Reads [count] bytes that must be zero: flags of graph features this
+  /// decoder does not support.
   void zeros(int count) {
     for (var i = 0; i < count; i++) {
-      if (byte() != 0) throw const FormatException('Unsupported OpenZL graph');
+      if (byte() != 0) {
+        throw const FormatException('Unsupported OpenZL graph');
+      }
     }
   }
 }
 
-int _headerValue(Uint8List header) {
-  final r = _Reader(header);
+/// Reads a transform [header] that holds one nonzero varint.
+int headerValue(Uint8List header) {
+  final r = ByteReader(header);
   final value = r.varint();
   if (value == 0 || r.pos != header.length) {
     throw const FormatException('Invalid transform parameter');
   }
   return value;
-}
-
-void _checkSize(int size, int limit) {
-  if (size > limit) throw const FormatException('OpenZL output exceeds limit');
 }

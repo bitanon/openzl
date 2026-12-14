@@ -1,11 +1,15 @@
 // Copyright (c) 2026, Sudipto Chandra
 // All rights reserved. Check LICENSE file for details.
 
-part of '../openzl.dart';
+import 'dart:typed_data';
 
-// LZ4 block format. The final five bytes are literals and the final match
-// must start at least twelve bytes before the end of the block.
-Uint8List _compressLz4(Uint8List src) {
+import '../core/reader.dart';
+
+/// Compresses [src] into one LZ4 block.
+///
+/// The final five bytes are literals and the final match must start at
+/// least twelve bytes before the end of the block.
+Uint8List compressLz4(Uint8List src) {
   final n = src.length;
   final out = Uint8List(n + n ~/ 255 + 16);
   var p = 0;
@@ -45,50 +49,39 @@ Uint8List _compressLz4(Uint8List src) {
       final extra = i - start - 4;
       out[p++] =
           (literals < 15 ? literals << 4 : 240) | (extra < 15 ? extra : 15);
-      if (literals >= 15) p = _length(out, p, literals - 15);
+      if (literals >= 15) {
+        p = _writeLength(out, p, literals - 15);
+      }
       out.setRange(p, p + literals, src, anchor);
       p += literals;
       out[p++] = offset & 255;
       out[p++] = offset >>> 8;
-      if (extra >= 15) p = _length(out, p, extra - 15);
+      if (extra >= 15) {
+        p = _writeLength(out, p, extra - 15);
+      }
       anchor = i;
     }
   }
   final tail = n - anchor;
   out[p++] = tail < 15 ? tail << 4 : 240;
-  if (tail >= 15) p = _length(out, p, tail - 15);
+  if (tail >= 15) {
+    p = _writeLength(out, p, tail - 15);
+  }
   out.setRange(p, p + tail, src, anchor);
   return Uint8List.sublistView(out, 0, p + tail);
 }
 
-int _length(Uint8List out, int pos, int value) {
-  while (value >= 255) {
-    out[pos++] = 255;
-    value -= 255;
+/// Decompresses the LZ4 block [data] into exactly [size] bytes.
+Uint8List decompressLz4(Uint8List data, int size) {
+  if (size > data.length * 255) {
+    throw const FormatException('Invalid LZ4 size');
   }
-  out[pos++] = value;
-  return pos;
-}
-
-int _extended(_Reader r, int length) {
-  if (length == 15) {
-    int b;
-    do {
-      b = r.byte();
-      length += b;
-    } while (b == 255);
-  }
-  return length;
-}
-
-Uint8List _decompressLz4(Uint8List data, int size) {
-  if (size > data.length * 255) throw const FormatException('Invalid LZ4 size');
-  final r = _Reader(data);
+  final r = ByteReader(data);
   final out = Uint8List(size);
   var p = 0;
   while (true) {
     final token = r.byte();
-    final literals = _extended(r, token >>> 4);
+    final literals = _readLength(r, token >>> 4);
     if (literals > size - p || literals > data.length - r.pos) {
       throw const FormatException('Invalid LZ4 literals');
     }
@@ -102,7 +95,7 @@ Uint8List _decompressLz4(Uint8List data, int size) {
       return out;
     }
     final offset = r.byte() | (r.byte() << 8);
-    final length = _extended(r, token & 15) + 4;
+    final length = _readLength(r, token & 15) + 4;
     if (offset == 0 || offset > p || size - p < 12 || length > size - p - 5) {
       throw const FormatException('Invalid LZ4 match');
     }
@@ -117,4 +110,26 @@ Uint8List _decompressLz4(Uint8List data, int size) {
       p = stop;
     }
   }
+}
+
+// Writes the rest of a length past the token's 15, and returns the position.
+int _writeLength(Uint8List out, int pos, int value) {
+  while (value >= 255) {
+    out[pos++] = 255;
+    value -= 255;
+  }
+  out[pos++] = value;
+  return pos;
+}
+
+// Reads the rest of a length whose token part is [length].
+int _readLength(ByteReader r, int length) {
+  if (length == 15) {
+    int b;
+    do {
+      b = r.byte();
+      length += b;
+    } while (b == 255);
+  }
+  return length;
 }

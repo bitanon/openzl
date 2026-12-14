@@ -15,14 +15,16 @@ SECURITY.md (what is in scope and what is not).
 
 ## Surfaces
 
-- **Frame, block and node parsing** (`decoder.dart`, `wire.dart`): trace
-  each allocation size through the frame, block, private headers and
-  transforms, the cumulative limit across blocks, and the work per output
-  byte across a chain of up to 64 transforms.
-- **Transforms:** LZ4, bit unpacking, constants, deltas and ZigZag,
-  transposition, and the nested Zstandard output limit (`zstd_neo`).
+- **Frame, block and node parsing** (`decoder.dart`, `decoding/`,
+  `core/reader.dart`): trace each allocation size through the frame,
+  block, private headers and transforms, the cumulative limit across
+  blocks, and the work per output byte across a chain of up to 64
+  transforms (`core/limits.dart`).
+- **Transforms** (`algorithms/`): LZ4, bit unpacking, constants, deltas and
+  ZigZag, transposition, and the nested Zstandard output limit
+  (`zstd_neo`).
 - **Arithmetic:** overflow and JavaScript integer precision in every size
   computation; empty blocks and empty streams.
-- **Stream adapters:** they buffer encoded input until close, and the
-  output limit does not cap that buffer.
+- **Stream adapters:** they buffer encoded input until close; only
+  `maxInputSize` caps that buffer, not the output limit.
 - Keep the optional C fixture helper out of the runtime dependency path.

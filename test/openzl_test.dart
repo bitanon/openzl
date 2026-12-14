@@ -6,7 +6,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:openzl/openzl.dart';
-import 'package:openzl/src/checksum.dart';
+import 'package:openzl/src/core/checksum.dart';
 import 'package:test/test.dart';
 
 import 'fixtures/openzl_vectors.dart';
@@ -228,6 +228,17 @@ void main() {
       final decoded = openzl.decode(fromHex(encoded));
       expect(decoded, fromHex(raw));
       expect(decoded.buffer.lengthInBytes, lessThanOrEqualTo(240));
+    });
+    test('Zstandard with an 8-byte size and a content checksum', () {
+      // One Zstandard transform writing 'A'. Its frame header (e4) declares
+      // the size in 8 bytes and a checksum, the low 32 bits of XXH64('A').
+      // The C decoder returns 41, and rejects the frame if the checksum
+      // changes.
+      final frame = fromHex(
+        'dca5b1d700010202010016000000001201e4010000000000000009000041'
+        '84b695d000',
+      );
+      expect(openzl.decode(frame), fromHex('41'));
     });
     test('stored output owns its data', () {
       final input = <int>[1, 2, 3];

@@ -16,23 +16,30 @@ description: "Add or extend an OpenZL transform, decoding path or compression gr
    transform needs stream routing and distance validation before it can run.
    The writer currently emits one byte per node bitmap, enough for eight
    nodes. Check the longest composed graph, including transpose plus auto.
-3. Add the ID in `lib/src/wire.dart`. In `decoder.dart`, check the input type,
-   version and header in `_restore`. Check the computed output against the
-   remaining budget before allocating. Track the new type and width, including
-   conversions that return the input view. Leave checksum verification at
-   the frame and block boundaries. A transform that writes a new buffer is
+3. Add the ID to `TransformId` in `lib/src/core/format.dart`, and the
+   algorithm, both directions, in a file of `lib/src/algorithms/`. In
+   `lib/src/decoding/`, add a `restore` function to `transforms.dart` that
+   checks the version and header, then calls the algorithm; give the ID its
+   input kind, and a case that calls the function, in `restore.dart`. Check
+   the computed output against the remaining budget before allocating.
+   Track the new type and width, including conversions that return the
+   input view. Leave checksum verification at the frame and block
+   boundaries. A transform that writes a new buffer is
    charged the bytes it writes plus 4 KiB against the frame's work limit,
    eight times the output plus 64 KiB: the C library's graphs write each
    byte at most three times and this encoder's four. A plan that writes
    more, or a transform with a higher fixed cost than a Zstandard call,
    needs those constants revisited. Return an output that owns its buffer,
    or one at most twice its size: blocks keep their outputs until the end.
-4. For encoding, build `_Plan` in **decoder order**. A transform applied first
-   during encoding goes last in the plan. In automatic mode compare the
-   whole plan size including headers against the stored candidate. Account
+4. For encoding, build a `Plan` (`lib/src/encoding/`) in **decoder order**.
+   A transform applied first during encoding goes last in the plan. In
+   automatic mode (`_autoPlan` in `select.dart`; integer candidates in
+   `numeric.dart`) compare the whole plan size including headers against
+   the stored candidate. Account
    for record boundaries when splitting blocks. For a user-selectable graph,
-   update `OpenZLGraph`, the README graph table and the `graphs` map in
-   `test_integration/src/graphs.dart` (the `integration` skill).
+   update `OpenZLGraph` and its case in `choosePlan`, the README graph table
+   and the `graphs` map in `test_integration/src/graphs.dart` (the
+   `integration` skill).
 5. Follow the [testing notes](../../testing-notes.md). Add reference frames,
    malformed headers, size-limit cases and multiblock coverage. Verify that
    Meta decodes new Dart output. If the graph imposes input alignment, adapt

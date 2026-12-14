@@ -6,9 +6,10 @@ or `../agent-skills/plugins/dart/skills/optimize/SKILL.md`). These notes win
 where the two disagree.
 
 - **Measure** with the `benchmark` skill (`.claude/benchmark-notes.md`).
-- **Hot paths:** `_choose` and `_Plan.size` for automatic selection,
-  `numeric.dart` for integer scans and bit packing, `lz4.dart` for matching
-  and copying.
+- **Hot paths:** `_autoPlan`, `numericPlan` and `Plan.size`
+  (`lib/src/encoding/`) for automatic selection, `algorithms/delta.dart` and `bitpack.dart` for
+  integer scans and bit packing, `algorithms/lz4.dart` for matching and
+  copying.
 - **Selection shortcuts:** try a proposed shortcut on data that looks
   compressible in the first 32 samples and changes later. Keep the stored
   fallback competitive.
