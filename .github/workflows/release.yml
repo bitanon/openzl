@@ -1,0 +1,95 @@
+name: Release
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    if: github.repository == 'bitanon/openzl' && !github.event.deleted
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require a commit on the default branch
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: git merge-base --is-ancestor HEAD "origin/$DEFAULT_BRANCH"
+      - name: Validate tag, package version and release notes
+        run: bash .github/release-notes.sh "$GITHUB_REF_NAME"
+
+  test:
+    needs: version
+    uses: ./.github/workflows/test.yml
+    with:
+      release: true
+
+  registry:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions: {}
+    outputs:
+      published: ${{ steps.check.outputs.published }}
+    steps:
+      - name: Check for a manual first publish or a previous run
+        id: check
+        run: |
+          url="https://pub.dev/api/packages/openzl"
+          status=$(curl -sS --retry 3 -o /dev/null -w '%{http_code}' "$url/versions/${GITHUB_REF_NAME#v}")
+          case "$status" in
+            200) echo "published=true" >> "$GITHUB_OUTPUT" ;;
+            404)
+              package=$(curl -sS --retry 3 -o /dev/null -w '%{http_code}' "$url")
+              if [[ "$package" == 404 ]]; then
+                echo "::error::Publish the first version manually and enable GitHub Actions on pub.dev, then rerun this workflow."
+                exit 1
+              fi
+              [[ "$package" == 200 ]] || { echo "::error::pub.dev returned HTTP $package"; exit 1; }
+              echo "published=false" >> "$GITHUB_OUTPUT"
+              ;;
+            *) echo "::error::pub.dev returned HTTP $status"; exit 1 ;;
+          esac
+
+  publish:
+    needs: registry
+    if: needs.registry.outputs.published == 'false'
+    permissions:
+      contents: read
+      id-token: write
+    uses: dart-lang/setup-dart/.github/workflows/publish.yml@v1
+    with:
+      use-flutter: false
+
+  github-release:
+    needs: [registry, publish]
+    if: >-
+      !cancelled() && needs.registry.result == 'success' &&
+      (needs.publish.result == 'success' || needs.registry.outputs.published == 'true')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Create GitHub Release from the matching changelog entry
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes="$RUNNER_TEMP/release-notes.md"
+          bash .github/release-notes.sh "$GITHUB_REF_NAME" > "$notes"
+          args=()
+          if [[ "${GITHUB_REF_NAME%%+*}" == *-* ]]; then
+            args+=(--prerelease)
+          fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag \
+            --title "Version ${GITHUB_REF_NAME#v}" --notes-file "$notes" "${args[@]}"

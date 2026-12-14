@@ -1,0 +1,33 @@
+---
+name: "new-transform"
+description: "Add or extend an OpenZL transform, decoding path or compression graph in this Dart library. Use when implementing a standard transform ID, a graph option or new frame compatibility."
+---
+
+# Add an OpenZL transform
+
+1. Establish the wire contract against the Meta revision in the README.
+   Read `src/openzl/common/wire_format.h`, the registration in
+   `src/openzl/codecs/decoder_registry.c` and the codec's bindings and spec.
+   Record the allowed versions, stream types, element widths, private header,
+   output length and empty-input behavior. A standard transform ID and the
+   selector number in `tool/reference.c` belong to different namespaces.
+2. Check the graph shape. The current reader expects one stored stream,
+   one input and one output per node and a linear chain. A branching
+   transform needs stream routing and distance validation before it can run.
+   The writer currently emits one byte per node bitmap, enough for eight
+   nodes. Check the longest composed graph, including transpose plus auto.
+3. Add the ID in `lib/src/wire.dart`. In `decoder.dart`, check the input type,
+   version and header in `_restore`. Check the computed output against the
+   remaining budget before allocating. Track the new type and width, including
+   conversions that return the input view. Leave checksum verification at
+   the frame and block boundaries.
+4. For encoding, build `_Plan` in **decoder order**. A transform applied first
+   during encoding goes last in the plan. In automatic mode compare the
+   whole plan size including headers against the stored candidate. Account
+   for record boundaries when splitting blocks. For a user-selectable graph,
+   update `OpenZLGraph`, the README and `test_integration/main.dart`.
+5. Follow the [testing notes](../../testing-notes.md). Add reference frames,
+   malformed headers, size-limit cases and multiblock coverage. Verify that
+   Meta decodes new Dart output. If the graph imposes input alignment, adapt
+   the graph loops in the tests, integration app and `tool/check_reference.dart`.
+   For hot paths, measure representative inputs with the benchmark skill.

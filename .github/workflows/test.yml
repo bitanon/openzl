@@ -1,0 +1,98 @@
+name: Test
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Include beta, pana and a publish dry run
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      release:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Dart ${{ matrix.sdk }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        sdk: ['3.13.5', stable]
+        include:
+          - os: windows-latest
+            sdk: stable
+          - os: macos-latest
+            sdk: stable
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: ${{ matrix.sdk }}
+      - uses: actions/setup-node@v6
+        if: runner.os == 'Linux'
+        with:
+          node-version: '22'
+      - run: dart pub get
+      - run: dart pub get
+        working-directory: test_integration
+      - name: Check formatting
+        if: runner.os == 'Linux'
+        run: dart format --output=none --set-exit-if-changed .
+      - run: dart analyze --fatal-infos
+      - name: VM tests and line coverage
+        if: runner.os == 'Linux'
+        run: sh scripts/coverage.sh
+      - name: VM tests
+        if: runner.os != 'Linux'
+        run: dart test -p vm
+      - name: JavaScript tests
+        if: runner.os == 'Linux'
+        run: dart test -p node
+      - name: WebAssembly tests in Chrome
+        if: runner.os == 'Linux'
+        run: dart test -P wasm
+      - name: Run consumer app
+        working-directory: test_integration
+        run: dart run main.dart
+
+  beta:
+    if: inputs.release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: beta
+      - run: dart pub get
+      - run: dart test -p vm
+      - run: dart pub get
+        working-directory: test_integration
+      - run: dart run main.dart
+        working-directory: test_integration
+
+  package:
+    if: inputs.release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dart-lang/setup-dart@v1
+      - run: dart pub get
+      - run: dart pub publish --dry-run
+      - run: dart pub global activate pana
+      - run: dart pub global run pana --exit-code-threshold 0

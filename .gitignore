@@ -1,0 +1,11 @@
+.dart_tool/
+.packages
+pubspec.lock
+build/
+coverage/
+doc/api/
+.idea/
+*.iml
+.DS_Store
+/.agents/skills/
+/.claude/settings.local.json
