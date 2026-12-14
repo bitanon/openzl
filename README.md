@@ -275,6 +275,11 @@ dart test -P wasm      # WebAssembly on Chrome
 
 ### Benchmarks
 
+Run `dart run benchmark/benchmark.dart --quick --verify` for a local preview,
+or `dart run benchmark/ratios.dart` for frame sizes alone. To refresh these
+tables and [BENCHMARK.md](BENCHMARK.md) with a full native run, use
+`sh scripts/benchmark.sh` or `scripts\benchmark.bat` on Windows.
+
 <!-- file: BENCHMARK.md -->
 <table>
 <thead>

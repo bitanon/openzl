@@ -146,10 +146,25 @@ If a task requires breaking one, the task is wrong: stop and say so.
 - **Bytes in, bytes out:** public converters take `List<int>` and return
   `Uint8List`. Respect typed-data view offsets (`sublistView`, never a bare
   `.buffer`), and never return a view of the caller's input.
-- **Readable `lib/`:** simple code over clever code. One concern per file,
-  and short files: split one that grows long. Every `if`, `else`, `for` and
-  `while` body is a braced block on its own lines, even a lone `return` or
-  `throw`.
+- **Code layout in `lib/`:** readable first, simple code over clever code.
+  - One concern per file, and short files (about 150 lines at most): split
+    a file that mixes concerns or grows past that.
+  - Place code by concern, as in Layout: constants, byte reading and
+    writing, limits and the converter base in `core/`; each transform
+    family, both directions, in `algorithms/`; the encoder's and decoder's
+    own steps in `encoding/` and `decoding/`, which mirror each other
+    (`header.dart`, `block.dart`). The public classes in `src/` stay thin:
+    argument checks and the block loop.
+  - Every file is a library of its own (no `part`), imported by relative
+    path. A helper two libraries need gets a public name in one of them,
+    never a copy; it stays out of `lib/openzl.dart`'s `show` lists.
+  - Every `if`, `else`, `for` and `while` body is a braced block on its own
+    lines, even a lone `return` or `throw`.
+  - A layout change changes nothing else: no speed tweaks bundled in, no
+    benchmarks unless asked, and no folders beyond the ones named. Prove it
+    with byte-identical frames and decoded output before and after (every
+    graph over a corpus, hashed), an unchanged `dart doc` API index, and
+    the preflight.
 - **Errors:** messages say what is wrong, not the data
   (`'Invalid LZ4 match'`); tests match the whole text with `throwsWith`.
 - **Tests:** written and run as the `testing` skill describes (references
@@ -174,6 +189,18 @@ If a task requires breaking one, the task is wrong: stop and say so.
   `tool/reference.c` at the pinned revision; never edit a frame by hand.
 - **CI workflows** change only when the task is about CI, never bundled with
   code.
+- **Moving code between libraries:** keep `ByteConverter` the common
+  supertype of the encoder and decoder. Without it a list of both infers
+  `Converter<List<int>, List<int>>`, whose `startChunkedConversion` has no
+  `addSlice`. A library doc comment that names a class must import it
+  (`comment_references`).
+- **Line coverage hides one-line branches:** `if (x) y();` counts as run
+  when only the condition ran. Bracing such lines surfaced two untested
+  Zstandard header paths; close each with a test whose frame the C library
+  accepts.
+- **`.buffer` is a new object on each access** on the VM. To ask whether a
+  result views its input, use `identical(result, view)`, never
+  `identical(a.buffer, b.buffer)`.
 
 ## Definition of done
 

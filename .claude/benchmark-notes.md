@@ -5,16 +5,18 @@ Read with the shared `benchmark` skill
 or `../agent-skills/plugins/dart/skills/benchmark/SKILL.md`). These notes win
 where the two disagree.
 
-- **Suite:** `benchmark/openzl.dart`, which `benchmark/benchmark.dart`
-  runs: encoding and decoding of repeated text, little-endian counters and
-  random bytes at 32 B, 1 KiB and 1 MiB. Add cases there. Build inputs and
-  check round trips outside the measured closure.
-- **Run:** `dart run benchmark/openzl.dart --quick --verify` on the JIT. For
-  AOT, `dart compile exe benchmark/openzl.dart -o build/bench` and run the
-  binary (`build/bench.exe` on Windows) with the same options.
-- **Peers:** none: there is no other Dart OpenZL package. A change to graph
-  selection reports the encoded size beside the throughput.
-- **No BENCHMARK.md yet.** The siblings' `scripts/benchmark.sh` and
-  `tool/sync_benchmark_readme.dart` arrive with the first table, measured
-  on a reference machine, and its markers in README.
-- Keep raw results in `build/`.
+- **Suite** — `benchmark/openzl.dart` measures the default graph at 32 B,
+  1 KiB and 1 MiB and every explicit graph at 1 MiB. Build inputs and
+  verify round trips outside the timed call. Use original bytes for both
+  directions. Each decoder gets its own codec's frame.
+- **Comparisons** — `benchmark/benchmark.dart` adds standalone Zstandard,
+  gzip and zlib on identical text, counters and random bytes.
+  `dart run benchmark/ratios.dart` prints just ratios and frame sizes.
+- **Preview** — `dart run benchmark/benchmark.dart --quick --verify
+  --out=build/preview.md`. Omit `--out` for console tables. Filters match
+  paths such as `Encode / 1 MiB / OpenZL lz4`.
+- **Refresh** — Run `sh scripts/benchmark.sh` or `scripts\benchmark.bat`
+  on the reference machine. They test, compile the suite to native code,
+  run `--full --verify`, save raw samples to `build/benchmark.jsonl` and
+  update both BENCHMARK.md and the README. To re-embed the existing
+  report, run `dart run tool/sync_benchmark_readme.dart`.
