@@ -1,12 +1,28 @@
-# Decoder review scope
+# Security audit: notes for openzl
 
-Review the public byte-list and stream paths with attacker-controlled
-frame bytes. Trace allocation sizes through frame, block, private header
-and transform parsing. Check cumulative limits across blocks and the
-nested Zstandard output limit. Account for intermediate expansion, empty
-blocks, arithmetic overflow and JavaScript integer precision.
+Read with the shared `security-audit` skill
+(<https://github.com/bitanon/agent-skills/blob/main/plugins/dart/skills/security-audit/SKILL.md>,
+or `../agent-skills/plugins/dart/skills/security-audit/SKILL.md`). These notes
+add only what it cannot know, and win where the two disagree.
 
-The chunked converter buffers encoded input until close. The output limit
-does not cap this input buffer. XXH3 detects accidental corruption and
-provides no authenticity guarantee. Keep the optional C fixture helper
-outside the runtime dependency path.
+## Attacker model
+
+The attacker writes the frame bytes a caller decodes, through `convert`,
+`decode` or a stream adapter, and sees the error text and how long a decode
+takes. They choose the frame version, graph, sizes, private headers and
+checksums: XXH3 detects corruption and authenticates nothing. Scope:
+SECURITY.md (what is in scope and what is not).
+
+## Surfaces
+
+- **Frame, block and node parsing** (`decoder.dart`, `wire.dart`): trace
+  each allocation size through the frame, block, private headers and
+  transforms, the cumulative limit across blocks, and the work per output
+  byte across a chain of up to 64 transforms.
+- **Transforms:** LZ4, bit unpacking, constants, deltas and ZigZag,
+  transposition, and the nested Zstandard output limit (`zstd_neo`).
+- **Arithmetic:** overflow and JavaScript integer precision in every size
+  computation; empty blocks and empty streams.
+- **Stream adapters:** they buffer encoded input until close, and the
+  output limit does not cap that buffer.
+- Keep the optional C fixture helper out of the runtime dependency path.

@@ -1,3 +1,6 @@
+// Copyright (c) 2026, Sudipto Chandra
+// All rights reserved. Check LICENSE file for details.
+
 part of '../openzl.dart';
 
 /// Converts byte lists to OpenZL version 28 frames with one serial input.

@@ -1,9 +1,7 @@
-name: openzl_integration
-publish_to: none
+name: test_integration
 environment:
   sdk: ^3.13.5
+
 dependencies:
   openzl:
-    path: ..
-dev_dependencies:
-  lints: ^6.1.0
+    path: ../

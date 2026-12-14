@@ -1,3 +1,6 @@
+// Copyright (c) 2026, Sudipto Chandra
+// All rights reserved. Check LICENSE file for details.
+
 part of '../openzl.dart';
 
 // LZ4 block format. The final five bytes are literals and the final match

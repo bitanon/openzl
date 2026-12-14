@@ -1,3 +1,6 @@
+// Copyright (c) 2026, Sudipto Chandra
+// All rights reserved. Check LICENSE file for details.
+
 part of '../openzl.dart';
 
 /// Reads a single known-size, serial OpenZL frame (versions 8 through 28).

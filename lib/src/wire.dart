@@ -1,3 +1,6 @@
+// Copyright (c) 2026, Sudipto Chandra
+// All rights reserved. Check LICENSE file for details.
+
 part of '../openzl.dart';
 
 // See src/openzl/common/wire_format.h in meta/openzl.

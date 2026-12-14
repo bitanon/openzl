@@ -1,31 +1,57 @@
+// Fails unless every line in lib/ is covered by the test suite.
+//
+// Reads coverage/lcov.info (written by scripts/coverage.sh or .bat), prints
+// each lib/ file with uncovered lines and their line numbers, and exits with
+// code 1 if line coverage is below 100%. AGENTS.md requires 100%, and CI does
+// not check it, so run this after every change to lib/.
+//
+// Run with: dart run tool/check_coverage.dart [path/to/lcov.info]
+
 import 'dart:io';
 
-void main() {
-  var lines = 0, hit = 0;
-  var name = '';
-  final files = <String>{};
-  for (final line in File('coverage/lcov.info').readAsLinesSync()) {
+void main(List<String> args) {
+  final file = File(args.isEmpty ? 'coverage/lcov.info' : args.first);
+  if (!file.existsSync()) {
+    stderr.writeln(
+      'check_coverage: ${file.path} not found. '
+      'Run scripts/coverage.sh (or scripts\\coverage.bat) first.',
+    );
+    exit(2);
+  }
+
+  final missed = <String, List<int>>{};
+  var total = 0;
+  var hit = 0;
+  String? source;
+  for (final line in file.readAsLinesSync()) {
     if (line.startsWith('SF:')) {
-      name = File(line.substring(3)).absolute.path;
-      files.add(name);
-    } else if (line.startsWith('DA:')) {
-      final fields = line.substring(3).split(',');
-      lines++;
-      if (int.parse(fields[1]) > 0) {
+      source = line.substring(3);
+    } else if (line.startsWith('DA:') && source != null) {
+      final parts = line.substring(3).split(',');
+      total++;
+      if (int.parse(parts[1]) > 0) {
         hit++;
       } else {
-        stderr.writeln('$name:${fields.first} uncovered');
+        missed.putIfAbsent(source, () => []).add(int.parse(parts[0]));
       }
     }
   }
-  for (final file in Directory(
-    'lib',
-  ).listSync(recursive: true).whereType<File>()) {
-    if (file.path.endsWith('.dart') && !files.contains(file.absolute.path)) {
-      stderr.writeln('No coverage data for ${file.path}');
-      exitCode = 1;
-    }
+
+  if (total == 0) {
+    stderr.writeln('check_coverage: no line data in ${file.path}');
+    exit(2);
   }
-  print('$hit/$lines library lines covered.');
-  if (hit == 0 || hit != lines) exitCode = 1;
+
+  for (final entry in missed.entries) {
+    stdout.writeln('${entry.key}: ${entry.value.join(', ')}');
+  }
+  final percent = (100 * hit / total).toStringAsFixed(2);
+  stdout.writeln('lib/ line coverage: $hit/$total ($percent%)');
+  if (hit < total) {
+    stderr.writeln(
+      'check_coverage: ${total - hit} uncovered lines; '
+      'lib/ must stay at 100%.',
+    );
+    exit(1);
+  }
 }

@@ -1,7 +1,27 @@
+# package:test configuration
+# https://github.com/dart-lang/test/blob/master/pkgs/test/doc/configuration.md
+
 timeout: 1m
+concurrency: 8
+platforms: [vm, node]
+
+tags:
+  vm-only:
+    skip: true
+    on_platform:
+      vm:
+        skip: false
+
 presets:
+  # Runs the web-safe suite through the dart2wasm compiler on Chrome. Chrome is
+  # not in the default `platforms` (it needs a browser), so invoke this platform
+  # explicitly with `dart test -P wasm`. CI's release matrix uses it too.
   wasm:
     platforms: [chrome]
     compilers: [dart2wasm]
+
+  # Runs only the VM, the one platform coverage is collected on. Used by
+  # scripts/coverage.sh and .bat, because `coverage:test_with_coverage` rejects
+  # `-p` in the forwarded test arguments.
   coverage:
     platforms: [vm]

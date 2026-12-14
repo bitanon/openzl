@@ -1,3 +1,6 @@
+// Copyright (c) 2026, Sudipto Chandra
+// All rights reserved. Check LICENSE file for details.
+
 part of '../openzl.dart';
 
 Uint8List _transposeBytes(Uint8List data, int width) {

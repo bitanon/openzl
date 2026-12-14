@@ -1,21 +1,42 @@
-# Evidence for OpenZL changes
+# Testing: notes for openzl
 
-- `test/fixtures/openzl_vectors.dart` records the graph selector, version,
-  flags, plaintext hex, frame hex and optional byte-exact Dart graph.
-  Keep the reference revision and generation command alongside the fixtures.
-- `test/openzl_test.dart` checks the wire examples, checksums, ownership,
-  stream adapters and data boundaries. `test/decoder_test.dart` covers
-  rejection, truncation and mutation. Use `throwsWith` in `test/utils.dart`.
-- The README's **Optional interoperability check** gives the native build.
-  Run `dart run tool/check_reference.dart build/reference` or use
-  `build/reference.exe` on Windows. It regenerates C fixtures in memory and
-  validates Dart frames with the C decoder. Keep unit tests independent
-  of the executable so they run on Node and Chrome.
-- Valid encoders may choose different graphs and LZ matches. Compare original
-  bytes after external decoding. Assert identical frames where the graph
-  and representation are deterministic. A Dart round trip alone misses
-  matching encoder and decoder errors.
-- Exercise offset views, ordinary byte lists, bit widths around byte
+Read with the shared `testing` skill
+(<https://github.com/bitanon/agent-skills/blob/main/plugins/dart/skills/testing/SKILL.md>,
+or `../agent-skills/plugins/dart/skills/testing/SKILL.md`). These notes add only
+what it cannot know, and win where the two disagree.
+
+## Layout
+
+```text
+test/
+  openzl_test.dart        known answers from the C library, round trips,
+                          checksums, ownership, stream adapters, boundaries
+  decoder_test.dart       rejection, truncation and single-bit mutation
+  fixtures/
+    openzl_vectors.dart   frames written by Meta OpenZL at the pinned revision
+  utils.dart              fromHex and the throwsWith matcher
+```
+
+## References
+
+- **Meta OpenZL**, at the revision named in README.md, through the C
+  program `tool/reference.c`. `test/fixtures/openzl_vectors.dart` records
+  the graph selector, version, flags, plaintext hex, frame hex and, when the
+  Dart encoder must match byte for byte, its graph. Keep the revision and
+  the generation command beside the fixtures.
+- **Both directions:** README's "Interoperability check" builds
+  the C program. `dart run tool/check_reference.dart build/reference`
+  (`build/reference.exe` on Windows) regenerates the C fixtures in memory
+  and decodes Dart frames with the C library. Keep unit tests independent
+  of the executable, so they run on node and Chrome.
+
+## Traps
+
+- Valid encoders may choose different graphs and LZ4 matches: compare the
+  original bytes after decoding with the C library, and assert identical
+  frames only where the graph and representation are deterministic. A
+  round trip alone misses matching encoder and decoder errors.
+- Exercise views at an offset, plain byte lists, bit widths around byte
   boundaries, varints around 127/128, and sizes on both sides of a block.
-  For malformed frames, include cases with checksums disabled to reach
-  individual transform validators.
+- With checksums on, a mutation stops at the checksum. Test malformed
+  frames with checksums off too, to reach each transform's validation.

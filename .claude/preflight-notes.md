@@ -1,17 +1,21 @@
-# Preflight for openzl
+# Preflight: notes for openzl
 
-Follow the matrix in `.github/workflows/test.yml`. Linux covers the SDK
-floor and stable, including Node and Chrome. Windows and macOS run stable
-VM tests and integration. Resolve both pubspecs before analysis. The
-consumer command is `dart run main.dart` from `test_integration/`. Run the
-Chrome Wasm preset as its own command.
+Read with the shared `preflight` skill
+(<https://github.com/bitanon/agent-skills/blob/main/plugins/dart/skills/preflight/SKILL.md>,
+or `../agent-skills/plugins/dart/skills/preflight/SKILL.md`). These notes win
+where the two disagree.
 
-The manual Test workflow's `release` option also checks beta, pana and
-the publish dry run. It never uploads a package or creates a tag.
+## Commands
 
-Both coverage scripts run VM tests, format LCOV using the local
-`coverage` dev dependency and run `tool/check_coverage.dart`. No global
-activation is needed. On Windows use `.\scripts\coverage.bat`.
+| Gate | Command | When |
+|---|---|---|
+| integration | `cd test_integration && dart pub get && dart run main.dart`, then `dart run tool/check_integration_api.dart` | always |
+| reference | `dart run tool/check_reference.dart build/reference` (`build/reference.exe` on Windows) | frame reading or writing changed and the C helper is built; report it apart from the CI gates |
 
-For frame changes also run the optional [reference comparison](testing-notes.md)
-when the C helper is available. Report it separately from the portable CI gates.
+## On failure
+
+- **integration:** the run ends with "All checks passed." or throws, listing
+  the failed checks; each one is a finding. The API check lists any public
+  element `test_integration/` never uses; see the `integration` skill.
+- **reference:** a mismatch names the graph, length and input kind.
+  Reproduce it with the C helper as `.claude/bug-fix-notes.md` describes.

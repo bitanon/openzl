@@ -1,19 +1,36 @@
 name: openzl
-version: 0.1.0
+description: Pure Dart OpenZL frame compression and decompression for byte
+  streams and structured binary data.
 homepage: https://bitanon.dev/openzl
 repository: https://github.com/bitanon/openzl
-description: Pure Dart OpenZL frame compression and decompression for byte streams and structured binary data.
-topics: [compression, openzl, codec, binary]
+version: 0.1.0
 
+topics:
+  - compression
+  - openzl
+  - codec
+  - binary
+
+# Every zstd_neo release requires Dart 3.13.5.
 environment:
   sdk: ^3.13.5
+
+platforms:
+  android:
+  ios:
+  linux:
+  macos:
+  web:
+  windows:
 
 dependencies:
   hashlib: ^4.2.0
   zstd_neo: ^3.0.0
 
 dev_dependencies:
-  coverage: ^1.15.0
   lints: ^6.1.0
-  microbench: ^0.9.2
   test: ^1.28.0
+  microbench: ^0.9.2
+
+funding:
+  - https://paypal.me/bitan0n

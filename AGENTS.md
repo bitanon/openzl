@@ -1,88 +1,195 @@
-# Working on openzl
+# AGENTS.md
 
-This guide applies to the entire repository. Keep the Dart codec interoperable
-with [Meta OpenZL](https://github.com/meta/openzl) and usable on the VM,
-JavaScript and WebAssembly. Prioritize correct bytes, bounded decoding and
-then speed on the VM.
+Operating manual for AI coding agents in this repository (applies repo-wide).
 
-## Find the right skill
+`openzl`: a pure Dart encoder and decoder for a subset of Meta's
+[OpenZL](https://github.com/meta/openzl) frame format, published to pub.dev
+by Sudipto Chandra (`bitanon/openzl`, branch `main`). Priorities, in order:
+**frames that interoperate with Meta OpenZL**, **bounded decoding of
+untrusted frames**, then **speed on the VM**.
 
-Read the relevant `SKILL.md` and its `.claude/<name>-notes.md` before starting.
-The notes supply project-specific commands and exceptions to the shared
-[Bitanon Dart skills](https://github.com/bitanon/agent-skills/tree/main/plugins/dart/skills).
+**The VM is the first priority for speed.** A change that makes the VM (AOT
+and JIT) faster is wanted even when node (dart2js) or wasm get slower; web
+builds must stay correct (node and wasm tests pass), but their speed comes
+second.
 
-| Skill | Use it for |
-| --- | --- |
-| `new-transform` | Add an OpenZL transform, graph or decoding path |
-| `bug-fix` | Reproduce and fix incorrect bytes, crashes or test failures |
-| `testing` | Reference fixtures, malformed inputs, cross-platform tests and coverage |
-| `integration` | A change to public API or options |
-| `security-audit` | Review input validation, allocation limits or other risks |
-| `optimize` | Improve hot loops, allocations or graph selection |
-| `benchmark` | Measure performance and verify outputs |
-| `preflight` | Check readiness against CI |
-| `commit-and-changelog` | Group changes, prepare release notes or propose commits |
-| `release` | An explicit request to release, tag or publish |
+Dependencies: `hashlib` (XXH3 checksums), a sibling usually at `../hashlib`
+(locate it, don't assume), linked through pub.dev, never a path dependency;
+and `zstd_neo` (the Zstandard transform), a third-party package. A hashlib
+change reaches openzl only after it is published and `hashlib: ^X.Y.Z` is
+bumped here. A path `dependency_overrides:` is fine for a local experiment,
+never committed.
 
-The local [new-transform](.claude/skills/new-transform/SKILL.md) skill lives
-here. Shared skills live at `../agent-skills/plugins/dart/skills/<name>/SKILL.md`.
-Edit local notes here. Changes to a linked shared skill affect other projects.
-
-### Set up a fresh clone
-
-- For Codex, check out [agent-skills](https://github.com/bitanon/agent-skills)
-  beside this repository. Run `dart run tool/link_skills.dart` from this root.
-  Pass the checkout path as the sole argument if it lives elsewhere.
-  This creates ignored links under `.agents/skills/`. Invoke a skill by name,
-  for example `$preflight`. The script can be run again to verify the links.
-- For Claude Code, `CLAUDE.md` imports this guide and `.claude/settings.json`
-  enables the marketplace. Install the shared plugin once per clone with
-  `claude plugin install bitanon-dart@bitanon --scope project`. Invoke it
-  with `/bitanon-dart:preflight` or use `/new-transform` for the local skill.
-- Other agents can read the skill files directly from the paths above.
-
-## Code map and invariants
-
-- `lib/openzl.dart` defines the public codec, graph enum and conversion
-  adapters. Use `package:openzl/openzl.dart` in application code.
-  Conversion consumes one complete frame. Chunked adapters buffer until close.
-- `lib/src/encoder.dart` chooses a plan per block and emits version 28.
-  `decoder.dart` accepts supported linear graphs in versions 8–28.
-  Keep the exact compatibility limits in [README.md](README.md) current.
-- `wire.dart` holds IDs, byte readers and varints. `numeric.dart` handles
-  packing, integer differences and transposition. `lz4.dart` implements
-  LZ4 blocks. `checksum.dart` extracts the low word of XXH3.
-- Keep the library pure Dart. The native reference program in `tool/`
-  is a development aid. Runtime dependencies are `hashlib` and `zstd_neo`.
-- Respect typed-data view offsets and ownership. Check lengths before
-  allocating or expanding. Reject unsupported or corrupt frames with
-  `FormatException`. Invalid API arguments use `ArgumentError`.
-- Keep generated output in `build/`, `coverage/`, `doc/api/` and
-  `.dart_tool/`. Keep the package and consumer SDK constraints aligned.
-
-## Run checks
-
-CI runs [test.yml](.github/workflows/test.yml) on Dart 3.13.5 and stable.
-The [release workflow](.github/workflows/release.yml) reuses those checks
-and adds beta and package validation. See the [release notes](.claude/release-notes.md)
-for the first publish and tag requirements. Resolve dependencies in both
-packages before analysis.
+## Commands
 
 ```sh
 dart pub get
-cd test_integration
-dart pub get
-dart run main.dart
-cd ..
-dart format --output=none --set-exit-if-changed .
-dart analyze --fatal-infos
-dart test -p vm
+dart format .                      # CI: --output=none --set-exit-if-changed .
+dart analyze --fatal-infos         # CI fails on ANY info
+dart test -p vm                    # iterate; add a file or -N "pattern"
 dart test -p node
-dart test -P wasm
+dart test -P wasm                  # dart2wasm on Chrome; run it on its own
+cd test_integration && dart pub get && dart run main.dart   # consumer smoke test
+dart run tool/check_integration_api.dart  # test_integration uses every API element
+sh scripts/coverage.sh             # then: dart run tool/check_coverage.dart
+dart run benchmark/openzl.dart --quick --verify  # encode/decode suite (microbench)
+dart run example/openzl_example.dart
+dart run tool/check_reference.dart build/reference  # against the C library (README)
 ```
 
-Run the Wasm command separately with Chrome installed. For VM coverage run
-`sh scripts/coverage.sh` or `.\scripts\coverage.bat` on Windows. Each runs
-the VM tests and checks line coverage. Use `dart run example/openzl_example.dart`
-to exercise the documented example. The [testing notes](.claude/testing-notes.md)
-explain how to check both directions against the C implementation.
+Plain `dart test` runs vm and node. Every `scripts/*.sh` has a `.bat` twin;
+change both. First coverage run: `sh scripts/globals.sh`. pana runs only in
+CI's release matrix.
+
+**Skills** (`.claude/skills/<name>/SKILL.md`; other agents: read the file
+before the task):
+
+| Skill | Use when |
+| --- | --- |
+| `preflight` (shared: [`bitanon-dart:preflight`](https://github.com/bitanon/agent-skills/blob/main/plugins/dart/skills/preflight/SKILL.md)) | before any commit or "is this ready?": every CI gate, coverage, the reference comparison |
+| `bug-fix` (shared: [`bitanon-dart:bug-fix`](https://github.com/bitanon/agent-skills/blob/main/plugins/dart/skills/bug-fix/SKILL.md)) | any bug, wrong output or crash: repro, regression test that fails before, root cause, siblings |
+| `testing` (shared: [`bitanon-dart:testing`](https://github.com/bitanon/agent-skills/blob/main/plugins/dart/skills/testing/SKILL.md)) | writing or fixing tests, every platform, closing coverage; a new transform, a large refactor, an audit or "is this correct?" |
+| `security-audit` (shared: [`bitanon-dart:security-audit`](https://github.com/bitanon/agent-skills/blob/main/plugins/dart/skills/security-audit/SKILL.md)) | a security review or audit, "is this safe?", or a change to frame parsing, limits or allocation |
+| `new-transform` | adding an OpenZL transform, graph or decoding path: every touch point |
+| `optimize` (shared: [`bitanon-dart:optimize`](https://github.com/bitanon/agent-skills/blob/main/plugins/dart/skills/optimize/SKILL.md)) | before optimizing a hot loop, an allocation or graph selection |
+| `benchmark` (shared: [`bitanon-dart:benchmark`](https://github.com/bitanon/agent-skills/blob/main/plugins/dart/skills/benchmark/SKILL.md)) | any speed-motivated change: before/after numbers + identical output; adding a benchmark |
+| `release` (shared: [`bitanon-dart:release`](https://github.com/bitanon/agent-skills/blob/main/plugins/dart/skills/release/SKILL.md)) | version, CHANGELOG, tag, publish |
+| `commit-and-changelog` (shared: [`bitanon-dart:commit-and-changelog`](https://github.com/bitanon/agent-skills/blob/main/plugins/dart/skills/commit-and-changelog/SKILL.md)) | a change is done: split it into commits, CHANGELOG entry under `# _next_`, propose the titles |
+| `integration` (shared: [`bitanon-dart:integration`](https://github.com/bitanon/agent-skills/blob/main/plugins/dart/skills/integration/SKILL.md)) | any public API change: call it from `test_integration/`, check API coverage |
+
+Shared skills live in [bitanon/agent-skills](https://github.com/bitanon/agent-skills).
+Claude Code loads them as the `bitanon-dart` plugin (enabled in
+`.claude/settings.json`; once per clone run
+`claude plugin install bitanon-dart@bitanon --scope project`). Codex reads
+them through links: with agent-skills checked out at `../agent-skills`, run
+`dart run tool/link_skills.dart` (pass the checkout path if it lives
+elsewhere) to create the ignored `.agents/skills/` links, then invoke a
+skill by name, such as `$preflight`. Other agents read
+`plugins/dart/skills/<name>/SKILL.md` there, or in the sibling checkout.
+Each shared skill reads this repository's notes in
+`.claude/<skill>-notes.md`, such as `.claude/optimize-notes.md`.
+
+## Layout
+
+- `lib/openzl.dart`: the public library: `openzl`, `OpenZLGraph`,
+  `OpenZLCodec`, the private converter base and input check. The rest of
+  `lib/src/` are its `part`s, so their private names are shared, except
+  `checksum.dart`, a library of its own so tests reach both hash paths.
+- `lib/src/encoder.dart`: `OpenZLEncoder`, graph selection per 1 MiB block
+  and the block prefix; it writes version 28.
+- `lib/src/decoder.dart`: `OpenZLDecoder`, frame and block parsing, the
+  transform chain and the Zstandard frame check; it reads versions 8–28.
+- `lib/src/wire.dart` (transform IDs, the byte reader, varints),
+  `numeric.dart` (bit packing, deltas, ZigZag, transposition), `lz4.dart`
+  (LZ4 blocks), `checksum.dart` (the low 32 bits of XXH3).
+- `test/`: `openzl_test.dart` (known answers, round trips, streams),
+  `decoder_test.dart` (rejection, truncation, mutation),
+  `fixtures/openzl_vectors.dart` (frames from the C library); the layout
+  is in `.claude/testing-notes.md`. `test_integration/` (a separate
+  consumer app that runs every public feature and realistic scenarios, one
+  `src/` file per README area; it checks that calls work and agree, not
+  vectors, and throws at the end on any failure; a new public symbol gets
+  a call there), `benchmark/`, `tool/` (`reference.c`, the C test oracle,
+  and `check_reference.dart`, which drives it).
+- Generated, never edit: `doc/`, `coverage/`, `build/`, `.dart_tool/`.
+
+## Hard rules
+
+If a task requires breaking one, the task is wrong: stop and say so.
+
+1. **Interoperate with Meta OpenZL** at the revision pinned in README.md
+   and the fixtures. Frames written here decode with the C library, and
+   the C library's frames in a supported graph decode here. Expected bytes
+   come from the C reference, never from this package's own output.
+2. **Decode untrusted frames within bounds.** Check lengths before
+   allocating or expanding; keep every intermediate stream within the
+   remaining output limit. Reject unsupported or corrupt frames with
+   `FormatException` and invalid API arguments with `ArgumentError`.
+3. **SDK floor 3.13.5**, set by `zstd_neo`: every release of it requires
+   that SDK. Never raise the SDK constraint to make an error go away.
+4. **The web is first-class.** On JavaScript, ints are 53-bit doubles and
+   bitwise operations are 32-bit: keep products below 2^53 and shifted
+   values within 32 bits (the comments in `lz4.dart` and `numeric.dart`
+   show how). Wasm ints are 64-bit. Never import `dart:io` in `lib/`.
+5. **Runtime dependencies are `hashlib` and `zstd_neo` only.** Pure Dart:
+   the C program in `tool/` is a development aid, never a dependency.
+6. **Everything exported is frozen API.** Changes go through
+   `@Deprecated` + replacement + breaking-change CHANGELOG entry +
+   maintainer approval. A public class nothing subclasses is `final`.
+7. **Never publish.** Never run `dart pub publish` (CI publishes). Pushing
+   a `v*` tag releases irreversibly: only via the `release` skill, with the
+   maintainer's go-ahead in the current message.
+8. **Never `git commit` or `git push` unless the maintainer's current message
+   asks for it.** Earlier approvals don't carry over; otherwise leave the work
+   in the tree and propose a commit title.
+
+## Conventions
+
+- **Header** on every Dart file in `lib/`, `test/`, `benchmark/` and
+  `tool/`:
+  `// Copyright (c) <year>, Sudipto Chandra` /
+  `// All rights reserved. Check LICENSE file for details.`
+  Keep existing years; new files use the current year. `example/` files
+  carry none: README shows them verbatim.
+- **Bytes in, bytes out:** public converters take `List<int>` and return
+  `Uint8List`. Respect typed-data view offsets (`sublistView`, never a bare
+  `.buffer`), and never return a view of the caller's input.
+- **Errors:** messages say what is wrong, not the data
+  (`'Invalid LZ4 match'`); tests match the whole text with `throwsWith`.
+- **Tests:** written and run as the `testing` skill describes (references
+  and where each test lives: `.claude/testing-notes.md`).
+- **Commits and CHANGELOG.md:** through the `commit-and-changelog` skill,
+  which sets the shape; repository specifics in
+  `.claude/commit-and-changelog-notes.md`. Unreleased changes go under
+  `# _next_`; never edit a released section. The top section becomes the
+  release notes. **PRs:** no bot footer.
+- **README:** keep "Compatibility and limits" exact. A new graph gets a
+  row in the "Supported graphs" table. The Quickstart block after
+  `<!-- file: example/openzl_example.dart -->` is that file verbatim: change
+  the file, run it, and copy it in, with the output the text quotes. Keep
+  the counts in "Testing and reliability" (fixtures, versions, reference
+  frames) in step with the fixtures and `tool/check_reference.dart`.
+
+## Traps
+
+- **`hash32` picks its path** with `identical(1, 1.0)`, true only on
+  dart2js. Test both paths through `useBytes:`.
+- **Fixtures come from the C library.** Regenerate them with
+  `tool/reference.c` at the pinned revision; never edit a frame by hand.
+- **CI workflows** change only when the task is about CI, never bundled with
+  code.
+
+## Definition of done
+
+- **Every change:** the `preflight` skill is all green; no new `// ignore:`,
+  runtime dependency or SDK change; headers on new files; no unrequested
+  change to `.github/workflows/` or the `pubspec.yaml` version.
+- **Frame reading or writing:** also the reference comparison
+  (`.claude/testing-notes.md`) when the C helper is built.
+- **Bug fix:** every step of the `bug-fix` skill (notes in
+  `.claude/bug-fix-notes.md`).
+- **New transform:** every step of the `new-transform` skill.
+- **Performance:** before/after numbers from the same machine (`benchmark`
+  skill) and identical frames; no measured gain → revert.
+- **Docs:** samples run (`dart run example/openzl_example.dart`); README,
+  example and dartdoc agree.
+
+## Escalation
+
+**Proceed without asking:** internal refactors that keep every exported
+signature and the frames the encoder writes, tests and fixtures from the
+C library, doc fixes, measured perf work.
+
+**Ask first:** any change to an exported name, signature or behavior; a
+change to the frames the encoder writes or to the frames the decoder
+accepts; any dependency or SDK constraint change; version bumps and release
+steps; edits to `.github/workflows/`, `.pubignore`, `analysis_options.yaml`,
+`dart_test.yaml`.
+
+**Never**, unless the maintainer explicitly and unambiguously asks:
+`dart pub publish`, pushing a `v*` tag, force-push, deleting tests, weakening
+lints, committing `dependency_overrides`.
+
+**When something fails and you don't know why:** reproduce it minimally,
+report the command and output with your best hypothesis; never retry until
+green, skip-tag, or widen a tolerance.

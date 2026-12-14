@@ -1,42 +1,33 @@
-import 'dart:convert';
+import 'src/codec.dart';
+import 'src/graphs.dart';
+import 'src/harness.dart';
+import 'src/limits.dart';
+import 'src/scenarios.dart';
 
-import 'package:openzl/openzl.dart';
+// Integration test: a plain Dart application that depends on openzl like a
+// user's project does, and runs every public feature of
+// package:openzl/openzl.dart. It proves the package resolves, compiles and
+// works; it does not prove the frames correct (the unit tests in ../test do).
+// The run throws at the end if any call threw or a round trip did not return
+// its input.
+//
+//   dart pub get && dart run main.dart
 
 Future<void> main() async {
-  final data = utf8.encode('node=42 ok!\n' * 1000);
-  for (final graph in OpenZLGraph.values) {
-    for (final checksum in [true, false]) {
-      final codec = OpenZLCodec(
-        graph: graph,
-        recordWidth: 12,
-        checksum: checksum,
-        maxOutputSize: data.length,
-      );
-      final encoder = OpenZLEncoder(
-        graph: codec.graph,
-        recordWidth: codec.recordWidth,
-        checksum: codec.checksum,
-      );
-      final decoder = OpenZLDecoder(maxOutputSize: codec.maxOutputSize);
-      final frame = codec.encode(data);
-      final bytes = await Stream<List<int>>.fromIterable([
-        data.sublist(0, 4),
-        data.sublist(4),
-      ]).transform(codec.encoder).transform(codec.decoder).single;
-      if (encoder.graph != graph ||
-          encoder.recordWidth != 12 ||
-          encoder.checksum != checksum ||
-          decoder.maxOutputSize != data.length ||
-          encoder.convert(data).join(',') != frame.join(',') ||
-          [
-            bytes,
-            codec.decode(frame),
-            decoder.convert(frame),
-            openzl.decode(frame),
-          ].any((out) => utf8.decode(out) != utf8.decode(data))) {
-        throw StateError('Failed to round-trip $graph, checksum=$checksum');
-      }
-    }
+  final watch = Stopwatch()..start();
+
+  // features, in README order
+  await codecApi();
+  graphsApi();
+  limitsApi();
+
+  // how applications use them
+  await scenarios();
+
+  print('');
+  print('$checkCount checks in ${watch.elapsedMilliseconds} ms');
+  if (failures.isNotEmpty) {
+    throw StateError('${failures.length} checks failed: $failures');
   }
-  print('All OpenZL integration checks passed.');
+  print('All checks passed.');
 }

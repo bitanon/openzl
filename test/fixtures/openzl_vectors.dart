@@ -1,3 +1,6 @@
+// Copyright (c) 2026, Sudipto Chandra
+// All rights reserved. Check LICENSE file for details.
+
 import 'package:openzl/openzl.dart';
 
 /// Generated with meta/openzl eff3d2c8db854108e8b5b6ce178a41640740f3c9.

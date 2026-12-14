@@ -2,94 +2,158 @@ name: Release
 
 on:
   push:
-    tags: ['v[0-9]+.[0-9]+.[0-9]+*']
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+*"
 
 permissions:
   contents: read
 
-concurrency:
-  group: release-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
   version:
-    if: github.repository == 'bitanon/openzl' && !github.event.deleted
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Require a commit on the default branch
-        env:
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-        run: git merge-base --is-ancestor HEAD "origin/$DEFAULT_BRANCH"
-      - name: Validate tag, package version and release notes
-        run: bash .github/release-notes.sh "$GITHUB_REF_NAME"
-
-  test:
-    needs: version
-    uses: ./.github/workflows/test.yml
-    with:
-      release: true
-
-  registry:
-    needs: test
-    runs-on: ubuntu-latest
-    permissions: {}
-    outputs:
-      published: ${{ steps.check.outputs.published }}
-    steps:
-      - name: Check for a manual first publish or a previous run
-        id: check
+      - name: Check tag version matches pubspec.yaml
         run: |
-          url="https://pub.dev/api/packages/openzl"
-          status=$(curl -sS --retry 3 -o /dev/null -w '%{http_code}' "$url/versions/${GITHUB_REF_NAME#v}")
-          case "$status" in
-            200) echo "published=true" >> "$GITHUB_OUTPUT" ;;
-            404)
-              package=$(curl -sS --retry 3 -o /dev/null -w '%{http_code}' "$url")
-              if [[ "$package" == 404 ]]; then
-                echo "::error::Publish the first version manually and enable GitHub Actions on pub.dev, then rerun this workflow."
-                exit 1
-              fi
-              [[ "$package" == 200 ]] || { echo "::error::pub.dev returned HTTP $package"; exit 1; }
-              echo "published=false" >> "$GITHUB_OUTPUT"
-              ;;
-            *) echo "::error::pub.dev returned HTTP $status"; exit 1 ;;
-          esac
+          TAG_VERSION=${GITHUB_REF#refs/tags/v}
+          PUBSPEC_VERSION=$(grep '^version:' pubspec.yaml | awk '{ print $2 }' | tr -d '[:space:]')
+          if [ "$TAG_VERSION" != "$PUBSPEC_VERSION" ]; then
+            echo "Tag version ($TAG_VERSION) does not match pubspec.yaml version ($PUBSPEC_VERSION)"
+            exit 1
+          fi
 
-  publish:
-    needs: registry
-    if: needs.registry.outputs.published == 'false'
-    permissions:
-      contents: read
-      id-token: write
-    uses: dart-lang/setup-dart/.github/workflows/publish.yml@v1
-    with:
-      use-flutter: false
-
-  github-release:
-    needs: [registry, publish]
-    if: >-
-      !cancelled() && needs.registry.result == 'success' &&
-      (needs.publish.result == 'success' || needs.registry.outputs.published == 'true')
+  # A push run of test.yml that passed on this commit already covers the
+  # stable and oldest SDKs: then the release runs only what it adds, the beta
+  # SDK and pana.
+  tested:
+    needs: version
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      actions: read
+    outputs:
+      passed: ${{ steps.check.outputs.passed }}
     steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - name: Create GitHub Release from the matching changelog entry
+      - name: Look for a passed test run on this commit
+        id: check
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          notes="$RUNNER_TEMP/release-notes.md"
-          bash .github/release-notes.sh "$GITHUB_REF_NAME" > "$notes"
-          args=()
-          if [[ "${GITHUB_REF_NAME%%+*}" == *-* ]]; then
-            args+=(--prerelease)
+          COUNT=$(gh api "repos/${{ github.repository }}/actions/workflows/test.yml/runs?head_sha=${{ github.sha }}&status=success"             -q '[.workflow_runs[] | select(.event == "push" or .event == "workflow_dispatch")] | length')
+          echo "passed=$([ "${COUNT:-0}" -gt 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+  test:
+    needs: tested
+    uses: ./.github/workflows/test.yml
+    with:
+      release: true
+      tested: ${{ needs.tested.outputs.passed == 'true' }}
+
+  publish:
+    if: github.repository == 'bitanon/openzl'
+    needs: test
+    permissions:
+      contents: read
+      id-token: write # Required for authentication using OIDC
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dart-lang/setup-dart@v1
+
+      # pub.dev publishes a package's first version only by hand. Its tag, and
+      # a rerun after a later step failed, find the version already there:
+      # skip the upload, so the GitHub release is still created.
+      - name: Check whether pub.dev already lists this version
+        id: listed
+        run: |
+          VERSION=${GITHUB_REF#refs/tags/v}
+          if curl -fsS https://pub.dev/api/packages/openzl |
+            jq -e --arg v "$VERSION" 'any(.versions[]; .version == $v)' > /dev/null; then
+            echo "::notice::openzl $VERSION is already on pub.dev; skipping the upload"
+            echo "listed=true" >> "$GITHUB_OUTPUT"
           fi
-          gh release create "$GITHUB_REF_NAME" --verify-tag \
-            --title "Version ${GITHUB_REF_NAME#v}" --notes-file "$notes" "${args[@]}"
+
+      - name: Install dependencies
+        if: steps.listed.outputs.listed != 'true'
+        run: dart pub get
+
+      - name: Publish - dry run
+        if: steps.listed.outputs.listed != 'true'
+        run: dart pub publish --dry-run
+
+      - name: Publish to pub.dev
+        if: steps.listed.outputs.listed != 'true'
+        run: dart pub publish -f
+
+  changelog:
+    if: github.repository == 'bitanon/openzl'
+    needs: publish
+    permissions:
+      contents: write # Required to create the GitHub release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # GitHub breaks a release's lines where its source does, so each
+      # paragraph and list item of the wrapped CHANGELOG becomes one line.
+      - name: Extract release notes from CHANGELOG.md
+        run: |
+          awk 'BEGIN{p=0} /^# / {if(p++) exit; next} p' CHANGELOG.md |
+            awk '
+              /^```/ { if (l != "") print l; l = ""; print; f = !f; next }
+              f { print; next }
+              /^[[:space:]]*$/ { if (l != "") print l; l = ""; print ""; next }
+              /^#/ || /^[[:space:]]*([-*+]|[0-9]+\.)[[:space:]]/ { if (l != "") print l; l = $0; next }
+              { sub(/^[[:space:]]+/, ""); l = (l == "") ? $0 : l " " $0 }
+              END { if (l != "") print l }' |
+            cat -s | sed '/./,$!d' > RELEASE_NOTES.md
+
+      - name: Append changelog comparison link
+        run: |
+          git fetch --tags
+          CUR_TAG=${GITHUB_REF#refs/tags/v}
+          echo "VERSION=${CUR_TAG}" >> $GITHUB_ENV
+          PREV_TAG=$(git tag --sort=-v:refname | grep '^v[0-9]' | grep -A1 "^v$CUR_TAG" | tail -n1)
+          echo -e "\n**Full Changelog**: https://github.com/bitanon/openzl/compare/${PREV_TAG}...v${CUR_TAG}" >> RELEASE_NOTES.md
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: Version ${{ env.VERSION }}
+          body_path: RELEASE_NOTES.md
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # Starts a bitanon.dev build, so the release shows on the site within
+  # minutes. Without the SITE_DISPATCH_TOKEN secret it only warns, and the
+  # site's own scheduled check picks the release up later. It never fails the
+  # release.
+  site:
+    needs: [publish, changelog]
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
+    permissions: {}
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    steps:
+      # The site reads the version from this API.
+      - name: Wait until pub.dev lists the version
+        run: |
+          VERSION=${GITHUB_REF#refs/tags/v}
+          for _ in $(seq 30); do
+            if curl -fsS https://pub.dev/api/packages/openzl |
+              jq -e --arg v "$VERSION" 'any(.versions[]; .version == $v)' > /dev/null; then
+              exit 0
+            fi
+            sleep 20
+          done
+          echo "::warning::pub.dev does not list $VERSION after 10 minutes; rebuilding the site anyway"
+
+      - name: Rebuild bitanon.dev
+        env:
+          GH_TOKEN: ${{ secrets.SITE_DISPATCH_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::SITE_DISPATCH_TOKEN is not set; the site picks up this release at its next scheduled check"
+            exit 0
+          fi
+          gh api -X POST repos/bitanon/bitanon.github.io/actions/workflows/deploy.yml/dispatches -f ref=main

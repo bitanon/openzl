@@ -1,3 +1,6 @@
+// Copyright (c) 2026, Sudipto Chandra
+// All rights reserved. Check LICENSE file for details.
+
 /// OpenZL compression for a single serial input.
 ///
 /// See [OpenZLGraph] for encoding strategies and [OpenZLDecoder] for limits.

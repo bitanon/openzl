@@ -25,9 +25,11 @@ description: "Add or extend an OpenZL transform, decoding path or compression gr
    during encoding goes last in the plan. In automatic mode compare the
    whole plan size including headers against the stored candidate. Account
    for record boundaries when splitting blocks. For a user-selectable graph,
-   update `OpenZLGraph`, the README and `test_integration/main.dart`.
+   update `OpenZLGraph`, the README graph table and the `graphs` map in
+   `test_integration/src/graphs.dart` (the `integration` skill).
 5. Follow the [testing notes](../../testing-notes.md). Add reference frames,
    malformed headers, size-limit cases and multiblock coverage. Verify that
    Meta decodes new Dart output. If the graph imposes input alignment, adapt
-   the graph loops in the tests, integration app and `tool/check_reference.dart`.
+   the graph loops in the tests, the integration app's inputs
+   (`test_integration/src/harness.dart`) and `tool/check_reference.dart`.
    For hot paths, measure representative inputs with the benchmark skill.
