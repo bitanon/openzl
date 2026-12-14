@@ -13,6 +13,9 @@ const formatVersion = 28;
 /// The largest block the encoder writes, in bytes.
 const blockSize = 1 << 20;
 
+/// Bytes needed for [count] consecutive fields of [bits] bits each.
+int packedSize(int count, int bits) => (count * bits + 7) ~/ 8;
+
 /// Standard OpenZL transform IDs, named for what they do when encoding.
 abstract final class TransformId {
   /// Replaces each integer with its difference from the previous one.

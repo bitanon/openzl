@@ -56,7 +56,6 @@ final class _InputSink extends ByteConversionSink {
   final Sink<List<int>> _sink;
   final ByteConverter _converter;
   BytesBuilder? _input = BytesBuilder();
-  var _length = 0;
   var _closed = false;
 
   @override
@@ -71,14 +70,16 @@ final class _InputSink extends ByteConversionSink {
         return;
       }
       _input = null;
-      _converter._checkInput(_length + end - start, _converter.maxInputSize);
+      _converter._checkInput(
+        input.length + end - start,
+        _converter.maxInputSize,
+      );
       if (chunk is! Uint8List) {
-        _checkBytes(chunk, start, end, _length - start);
+        _checkBytes(chunk, start, end, input.length - start);
       }
       input.add(
         start == 0 && end == chunk.length ? chunk : chunk.sublist(start, end),
       );
-      _length += end - start;
       _input = input;
     } finally {
       if (isLast) {

@@ -4,6 +4,7 @@
 import 'dart:typed_data';
 
 import '../core/reader.dart';
+import 'constant.dart';
 
 /// Compresses [src] into one LZ4 block.
 ///
@@ -99,16 +100,8 @@ Uint8List decompressLz4(Uint8List data, int size) {
     if (offset == 0 || offset > p || size - p < 12 || length > size - p - 5) {
       throw const FormatException('Invalid LZ4 match');
     }
-    // Overlapping matches repeat the bytes just written. Double the
-    // available prefix each time to expand long runs in logarithmic steps.
-    final end = p + length;
-    final start = p - offset;
-    while (p < end) {
-      final next = p + (p - start);
-      final stop = next < end ? next : end;
-      out.setRange(p, stop, out, start);
-      p = stop;
-    }
+    repeatBytes(out, p - offset, p, p + length);
+    p += length;
   }
 }
 

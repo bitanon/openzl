@@ -32,10 +32,7 @@ Uint8List? readBlock(
   if (streams != 1 || n > 64 || (!modern && flags > 3)) {
     throw const FormatException('Unsupported block layout');
   }
-  final nodes = readNodes(r, n, version);
-  final length = r.varint();
-  final headers = [for (final (_, size) in nodes) r.take(size)];
-  final payload = r.take(length);
+  final (nodes, payload) = readPayload(r, n, version);
   final content = flags & 1 == 0 ? null : r.read32();
   if (flags & 2 != 0) {
     final compressed = Uint8List.sublistView(r.data, start, r.pos);
@@ -43,14 +40,7 @@ Uint8List? readBlock(
       throw const FormatException('Invalid block checksum');
     }
   }
-  final block = restoreBlock(
-    payload,
-    nodes,
-    headers,
-    version,
-    remaining,
-    budget,
-  );
+  final block = restoreBlock(payload, nodes, version, remaining, budget);
   checkOutputSize(block.length, remaining);
   if (content != null && content != hash32(block)) {
     throw const FormatException('Invalid content checksum');

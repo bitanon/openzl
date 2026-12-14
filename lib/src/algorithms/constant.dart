@@ -1,6 +1,7 @@
 // Copyright (c) 2026, Sudipto Chandra
 // All rights reserved. Check LICENSE file for details.
 
+import 'dart:math' show min;
 import 'dart:typed_data';
 
 import '../core/limits.dart';
@@ -16,11 +17,18 @@ Uint8List expandConstant(Uint8List value, int count, int width, int limit) {
   if (width == 1) {
     out.fillRange(0, count, value[0]);
   } else {
-    // Double the copied prefix each time.
     out.setAll(0, value);
-    for (var p = width; p < out.length; p *= 2) {
-      out.setRange(p, p * 2 < out.length ? p * 2 : out.length, out);
-    }
+    repeatBytes(out, 0, width, out.length);
   }
   return out;
+}
+
+/// Repeats the bytes from [start] to [pos] until [end], doubling the
+/// available prefix at each step. The last repetition may be partial.
+void repeatBytes(Uint8List out, int start, int pos, int end) {
+  while (pos < end) {
+    final next = min(end, pos + (pos - start));
+    out.setRange(pos, next, out, start);
+    pos = next;
+  }
 }

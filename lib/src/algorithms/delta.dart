@@ -3,6 +3,13 @@
 
 import 'dart:typed_data';
 
+/// Mask for arithmetic modulo the size of a 1-, 2- or 4-byte integer.
+int wordMask(int width) => 0xffffffff >>> (32 - width * 8);
+
+/// ZigZag encoding of a difference already reduced to [mask].
+int zigzag(int difference, int mask) =>
+    difference <= (mask >>> 1) ? difference * 2 : (mask - difference) * 2 + 1;
+
 /// Reads the little-endian integer of [width] bytes, 1, 2 or 4, at [pos].
 int readWord(ByteData bytes, int pos, int width) => switch (width) {
   1 => bytes.getUint8(pos),
@@ -27,15 +34,13 @@ void writeWord(ByteData bytes, int pos, int width, int x) {
 (Uint32List, int) zigzagDeltas(Uint8List input, int width) {
   final count = input.length ~/ width - 1;
   final bytes = ByteData.sublistView(input);
-  final mask = 0xffffffff >>> (32 - width * 8);
-  final sign = 1 << (width * 8 - 1);
+  final mask = wordMask(width);
   final values = Uint32List(count);
   var prev = readWord(bytes, 0, width);
   var union = 0;
   for (var i = 0; i < count; i++) {
     final value = readWord(bytes, (i + 1) * width, width);
-    final d = (value - prev) & mask;
-    final z = (d & sign) == 0 ? d * 2 : (mask - d) * 2 + 1;
+    final z = zigzag((value - prev) & mask, mask);
     values[i] = z;
     union |= z;
     prev = value;

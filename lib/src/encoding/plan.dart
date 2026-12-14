@@ -4,6 +4,7 @@
 import 'dart:typed_data';
 
 import '../algorithms/bitpack.dart';
+import '../core/format.dart';
 import '../core/writer.dart';
 
 /// One transform of a plan: its ID and private header.
@@ -51,7 +52,7 @@ final class Plan {
         }
       }
       out.addAll([0, 0]); // No variable outputs or multi-input nodes.
-      out.addAll(List<int>.filled((n * n.bitLength + 7) ~/ 8, 0));
+      out.addAll(List<int>.filled(packedSize(n, n.bitLength), 0));
     }
     writeVarint(out, data.length);
     for (final (_, header) in nodes) {

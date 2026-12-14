@@ -43,18 +43,26 @@ final class OpenZLEncoder extends ByteConverter {
     _checkLength(input.length, maxInputSize);
     final length = _blockLength(input.length);
     final src = toBytes(input);
-    final out = BytesBuilder(copy: false);
-    out.add(writeHeader(src.length, checksum: checksum));
-    var start = 0;
-    do {
-      final end = min(start + length, src.length);
-      final block = Uint8List.sublistView(src, start, end);
-      final plan = choosePlan(block, graph, recordWidth);
-      out.add(writeBlock(block, plan, checksum: checksum));
-      start = end;
-    } while (start < src.length);
+    final header = writeHeader(src.length, checksum: checksum);
+    if (src.length <= length) {
+      return _encodeBlock(src, header);
+    }
+    final out = BytesBuilder(copy: false)..add(header);
+    for (var start = 0; start < src.length; start += length) {
+      final block = Uint8List.sublistView(
+        src,
+        start,
+        min(start + length, src.length),
+      );
+      out.add(_encodeBlock(block));
+    }
     out.addByte(0); // No more blocks.
     return out.takeBytes();
+  }
+
+  Uint8List _encodeBlock(Uint8List block, [List<int> header = const []]) {
+    final plan = choosePlan(block, graph, recordWidth);
+    return writeBlock(block, plan, checksum: checksum, frameHeader: header);
   }
 
   // The length of each block, after checking that the graph takes [length]

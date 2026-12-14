@@ -1,7 +1,7 @@
 # _next_
 
-Bounded decoding work and stream input, and smaller frames for repeated
-words.
+Bounded decoding work and stream input, smaller frames for repeated
+words, and faster encoding on the Dart VM.
 
 - 💥 **Breaking Changes**
   - The decoder bounds the work of a frame's transforms: each counts the
@@ -18,6 +18,11 @@ words.
 - 🔧 **Improvements**
   - A repeated 16- or 32-bit word compresses to a constant stride: 1 MiB of
     one repeated word now takes 48 bytes instead of 4,158.
+- ⚡ **Performance**
+  - On the x64 Dart VM (AOT), the default encoder was about 4.7× faster
+    on 1 MiB of consecutive 32-bit counters. For 1 MiB of random bytes,
+    `OpenZLGraph.bitpack` encoded about 13× faster and decoded about 7×
+    faster. The encoded bytes are unchanged.
 - 🐛 **Fixes**
   - A small Zstandard block no longer keeps the decoder's 128 KiB of slack
     after its output, which a frame of many such blocks multiplied.

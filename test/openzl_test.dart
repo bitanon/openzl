@@ -187,6 +187,20 @@ void main() {
         expect(openzl.decode(compressed), data);
       }
     });
+    test('a stride can change just after sampling or at the last word', () {
+      for (final width in [1, 2, 4]) {
+        for (final change in [33, 256]) {
+          final input = Uint8List(257 * width);
+          for (var i = 0; i < 257; i++) {
+            final value = i < change ? i : i + 7;
+            for (var j = 0; j < width; j++) {
+              input[i * width + j] = (value >>> (8 * j)) & 255;
+            }
+          }
+          expect(openzl.decode(openzl.encode(input)), input);
+        }
+      }
+    });
     test('LZ4 long matches, literal extensions and long distances', () {
       final random = Random(345);
       final input = Uint8List.fromList(

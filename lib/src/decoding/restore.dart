@@ -9,24 +9,20 @@ import '../core/reader.dart';
 import 'nodes.dart';
 import 'transforms.dart';
 
-/// Undoes the transforms in [nodes], with their private [headers], on
-/// [data], the stream a block stores, and returns the block's bytes.
+/// Applies [nodes] to the stored stream [data] to recover the block's bytes.
 ///
 /// Each transform writes at most [limit] bytes and is charged to [budget].
 /// An invalid or unsupported chain throws [FormatException].
 Uint8List restoreBlock(
   Uint8List data,
   List<Node> nodes,
-  List<Uint8List> headers,
   int version,
   int limit,
   WorkBudget budget,
 ) {
   var width = 1;
   var kind = _Kind.serial;
-  for (var i = 0; i < nodes.length; i++) {
-    final (id, _) = nodes[i];
-    final h = headers[i];
+  for (final (id, h) in nodes) {
     final input = data;
     if (kind != _inputKind(id)) {
       throw const FormatException('Invalid transform input');
