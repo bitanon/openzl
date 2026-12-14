@@ -1,0 +1,14 @@
+.github/
+.agents/
+.claude/
+AGENTS.md
+CLAUDE.md
+scripts/
+benchmark/
+test_integration/
+tool/
+build/
+coverage/
+doc/api/
+pubspec.lock
+.dart_tool/

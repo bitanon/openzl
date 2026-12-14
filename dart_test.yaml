@@ -1,0 +1,7 @@
+timeout: 1m
+presets:
+  wasm:
+    platforms: [chrome]
+    compilers: [dart2wasm]
+  coverage:
+    platforms: [vm]

@@ -1,0 +1,194 @@
+import 'dart:convert';
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:openzl/openzl.dart';
+import 'package:openzl/src/checksum.dart';
+import 'package:test/test.dart';
+
+import 'fixtures/openzl_vectors.dart';
+import 'utils.dart';
+
+void main() {
+  group('OpenZL known answers', () {
+    for (final (g, v, f, raw, encoded, graph) in openzlVectors) {
+      test('C graph $g v$v flags $f, ${raw.length ~/ 2} bytes', () {
+        final input = fromHex(raw);
+        final frame = fromHex(encoded);
+        expect(openzl.decode(frame), input);
+        if (graph != null) {
+          expect(
+            OpenZLCodec(graph: graph, checksum: f == 3).encode(input),
+            frame,
+          );
+        }
+      });
+    }
+    test('XXH3 low word on both arithmetic paths', () {
+      // Content checksum in the C encoder's "abc" fixture.
+      final data = fromHex('616263');
+      expect(hash32(data, useBytes: true), 0x892f3950);
+      expect(hash32(data), 0x892f3950);
+    });
+    test('OpenZL transpose specification, two columns', () {
+      // src/openzl/codecs/transpose/spec.md. Verified by the C decoder.
+      final frame = fromHex(
+        'dca5b1d700010904010006410101000000000804313233346162636400',
+      );
+      final input = '1a2b3c4d'.codeUnits;
+      const codec = OpenZLCodec(
+        graph: OpenZLGraph.transpose,
+        recordWidth: 2,
+        checksum: false,
+      );
+      expect(codec.encode(input), frame);
+      expect(codec.decode(frame), input);
+    });
+    test('little-endian numeric conversion', () {
+      // Two LE16 words with numeric to serial and serial to numeric nodes.
+      expect(
+        openzl.decode(
+          fromHex('dca5b1d70001050301008a04010000000004010102030400'),
+        ),
+        [1, 2, 3, 4],
+      );
+    });
+    test('OpenZL bitpack specification example, width two', () {
+      // src/openzl/codecs/bitpack/spec.md, with serial-to-numeric conversion.
+      final frame = fromHex('dca5b1d70001110301009c0401000000000342fad8dc00');
+      expect(openzl.decode(frame), fromHex('02000700030004000500010007000600'));
+    });
+  });
+
+  group('OpenZL round trip', () {
+    for (final graph in OpenZLGraph.values) {
+      test('$graph lengths, byte offsets and checksums', () {
+        final random = Random(97);
+        for (final n in [
+          0,
+          1,
+          4,
+          12,
+          13,
+          15,
+          16,
+          31,
+          63,
+          126,
+          127,
+          128,
+          255,
+          256,
+          1024,
+          65536,
+          131080,
+        ]) {
+          if ((graph == OpenZLGraph.delta32 ||
+                  graph == OpenZLGraph.transpose) &&
+              n % 4 != 0) {
+            continue;
+          }
+          final offset = n % 7 + 1;
+          final src = Uint8List(n + offset);
+          for (var i = offset; i < src.length; i++) {
+            src[i] = random.nextInt(1 << (n % 8 + 1));
+          }
+          final input = Uint8List.sublistView(src, offset);
+          final codec = OpenZLCodec(graph: graph, checksum: n % 3 != 0);
+          final frame = codec.encode(input);
+          final copy = Uint8List(frame.length + offset)..setAll(offset, frame);
+          expect(
+            codec.decode(Uint8List.sublistView(copy, offset)),
+            input,
+            reason: 'length $n',
+          );
+          if (graph == OpenZLGraph.auto) {
+            expect(
+              frame.length,
+              lessThanOrEqualTo(
+                OpenZLCodec(
+                  graph: OpenZLGraph.store,
+                  checksum: codec.checksum,
+                ).encode(input).length,
+              ),
+            );
+          }
+        }
+      });
+    }
+    test('mixed blocks and checksum boundaries', () {
+      final input = Uint8List((1 << 20) + 65536 + 23)
+        ..fillRange(0, 1 << 20, 55);
+      for (var i = 1 << 20; i < input.length; i++) {
+        input[i] = (i % 251);
+      }
+      final frame = openzl.encode(input);
+      expect(frame.length, lessThan(1024));
+      expect(openzl.decode(frame), input);
+    });
+    test('records never straddle blocks', () {
+      const codec = OpenZLCodec(graph: OpenZLGraph.transpose, recordWidth: 3);
+      final input = Uint8List(3 * 350000);
+      for (var i = 0; i < input.length; i += 3) {
+        input[i] = i & 255;
+        input[i + 1] = 21;
+      }
+      final frame = codec.encode(input);
+      expect(frame.length, lessThan(5000));
+      expect(codec.decode(frame), input);
+    });
+    test('wide ZigZag deltas across all bit lengths', () {
+      const codec = OpenZLCodec(graph: OpenZLGraph.delta32);
+      for (var b = 0; b < 32; b++) {
+        final input = Uint8List(132);
+        final view = ByteData.sublistView(input);
+        var x = 0xffffffff;
+        for (var i = 0; i < input.length; i += 4) {
+          view.setUint32(i, x, Endian.little);
+          x = (x - (1 << b)) & 0xffffffff;
+        }
+        expect(codec.decode(codec.encode(input)), input);
+      }
+    });
+    test('constant increments and wrapping byte values', () {
+      for (final width in [1, 2, 4]) {
+        final data = Uint8List(4096 * width);
+        for (var i = 0; i < data.length; i += width) {
+          final x = (i ~/ width) * 3;
+          data[i] = x & 255;
+          if (width > 1) data[i + 1] = (x >>> 8) & 255;
+        }
+        final compressed = openzl.encode(data);
+        expect(compressed.length, lessThan(64));
+        expect(openzl.decode(compressed), data);
+      }
+    });
+    test('LZ4 long matches, literal extensions and long distances', () {
+      final random = Random(345);
+      final input = Uint8List.fromList(
+        List.generate(8000, (_) => random.nextInt(256)),
+      );
+      const codec = OpenZLCodec(graph: OpenZLGraph.lz4);
+      final src = Uint8List.fromList([...input, ...input, ...input, ...input]);
+      final frame = codec.encode(src);
+      expect(frame.length, lessThan(src.length ~/ 2));
+      expect(codec.decode(frame), src);
+    });
+    test('one frame per stream, split at every byte', () async {
+      final input = utf8.encode('streams with unicode Ω' * 32);
+      final packed = await Stream<List<int>>.fromIterable([
+        input.sublist(0, 5),
+        input.sublist(5),
+      ]).transform(openzl.encoder).single;
+      final stream = Stream<List<int>>.fromIterable(packed.map((v) => [v]));
+      expect(await stream.transform(openzl.decoder).single, input);
+    });
+    test('stored output owns its data', () {
+      final input = <int>[1, 2, 3];
+      final encoded = openzl.encode(input);
+      final decoded = openzl.decode(encoded);
+      encoded.fillRange(0, encoded.length, 0);
+      expect(decoded, input);
+    });
+  });
+}
