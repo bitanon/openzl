@@ -15,8 +15,9 @@ where the two disagree.
   tag. The publish job sees the version on pub.dev, skips the upload and
   still creates the GitHub release. Later tags publish from CI.
 - **Upstream:** hashlib. After bumping it, add a 📦 **Dependencies**
-  bullet, `` Bump `hashlib` to `^A.B.C`. `` `zstd_neo` is third party: read
-  its CHANGELOG for changes to its format or SDK floor before a bump.
+  bullet, `` Bump `hashlib` to `^A.B.C`. `` `archive` is third party: read
+  its CHANGELOG for changes to its Zstandard codec or SDK floor before a
+  bump.
 - **Version:** before 1.0.0, minor for a breaking change or new API (a frame
   newly rejected, a new graph or option), patch for anything else.
 - **CHANGELOG style:** the `commit-and-changelog` skill.

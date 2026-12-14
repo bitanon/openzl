@@ -1,3 +1,24 @@
+# _next_
+
+A pure Dart Zstandard from `archive`, and faster delta and bit packing on
+the Dart VM.
+
+- 🔧 **Improvements**
+  - `OpenZLGraph.zstd` writes smaller frames: 1 MiB of 32-bit counters
+    takes 693,264 bytes instead of 743,489. Every decoder still reads them.
+- ⚡ **Performance**
+  - On the x64 Dart VM (AOT), the default codec decodes 1 MiB of 32-bit
+    counters about 1.6× faster. `OpenZLGraph.delta32` encodes 1 MiB about
+    2× faster and decodes it about 1.5× faster, and `OpenZLGraph.bitpack`
+    encodes 1 MiB of text about 2× faster. The encoded bytes are unchanged.
+  - `OpenZLGraph.zstd` encodes 1 MiB 1.25× to 2× faster and decodes
+    counters and random bytes 1.6× to 2.1× faster on the x64 Dart VM (AOT).
+    Decoding 1 MiB of repetitive text is about 1.7× slower.
+- 📦 **Dependencies**
+  - Replace `zstd_neo` with `archive` `^4.7.1` for the Zstandard transform.
+    It writes the same frames on the VM and the web.
+  - Lower the SDK constraint to `^3.0.0` from `^3.13.5`.
+
 # 0.2.0
 
 Bounded decoding work and stream input, smaller frames for repeated

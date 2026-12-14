@@ -7,7 +7,7 @@ library;
 import 'dart:io';
 
 import 'package:microbench/microbench.dart'
-    show Comparison, ComparisonGroup, ComparisonRow, Measurement;
+    show Comparison, ComparisonRow, ComparisonSuite, Measurement;
 import 'package:test/test.dart';
 
 import '../benchmark/openzl.dart';
@@ -54,8 +54,8 @@ void main() {
       Comparison times(String fastest) {
         return Comparison(
           columns: patterns,
-          groups: [
-            ComparisonGroup('1 MiB', [
+          suites: [
+            ComparisonSuite('1 MiB', [
               for (final name in algorithms.keys)
                 ComparisonRow(
                   name,

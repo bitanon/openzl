@@ -3,11 +3,11 @@
 
 import 'dart:typed_data';
 
-import '../algorithms/bitpack.dart';
 import '../algorithms/constant.dart';
 import '../algorithms/delta.dart';
 import '../algorithms/lz4.dart';
 import '../algorithms/transpose.dart';
+import '../algorithms/unpack.dart';
 import '../algorithms/zstd.dart';
 import '../core/format.dart';
 import '../core/limits.dart';

@@ -18,14 +18,13 @@ String _bar(double fraction) {
 }
 
 String _speed(Measurement m, double best, {bool bars = false}) {
-  final value = (m.speed / (1 << 20)).toStringAsFixed(1);
-  final speed = m.speed == best ? '**$value**' : value;
-  final bar = bars ? ' `${_bar(m.speed / best)}`' : '';
+  final value = (m.throughput / (1 << 20)).toStringAsFixed(1);
+  final speed = m.throughput == best ? '**$value**' : value;
+  final bar = bars ? ' `${_bar(m.throughput / best)}`' : '';
   return '$speed${_flag(m)}$bar';
 }
 
-String _time(Measurement m) =>
-    formatDuration(m.runtimeMicros).replaceAll(' us', ' µs') + _flag(m);
+String _time(Measurement m) => formatDuration(m.runtimeMicros) + _flag(m);
 
 /// Combine both directions from the same run, reusing the auto measurements
 /// for the cross-codec comparison.
@@ -53,7 +52,7 @@ String report(
   final directions = [encode, decode];
   final rows = [
     for (final table in directions)
-      {for (final row in table.groups.last.rows) row.name: row.cells},
+      {for (final row in table.suites.last.rows) row.name: row.cells},
   ];
   final peers = [
     graphs.keys.first,
@@ -65,7 +64,7 @@ String report(
       for (final direction in rows)
         _speed(
           direction[name]![i]!,
-          names.map((n) => direction[n]![i]!.speed).reduce(max),
+          names.map((n) => direction[n]![i]!.throughput).reduce(max),
           bars: bars,
         ),
     ].join(bars ? ' | ' : ' / ');
@@ -88,12 +87,12 @@ String report(
     ..writeln()
     ..writeln('| Input | ${patterns.join(' | ')} |')
     ..writeln('| :--- | ---: | ---: | ---: |');
-  for (var g = 0; g < encode.groups.length; g++) {
-    out.write('| ${encode.groups[g].name} |');
+  for (var g = 0; g < encode.suites.length; g++) {
+    out.write('| ${encode.suites[g].name} |');
     for (var i = 0; i < patterns.length; i++) {
       final times = [
         for (final table in directions)
-          _time(table.groups[g].rows.first.cells[i]!),
+          _time(table.suites[g].rows.first.cells[i]!),
       ];
       out.write(' ${times.join(' / ')} |');
     }
@@ -136,7 +135,7 @@ String report(
     ..writeln()
     ..writeln(
       '**Settings** · OpenZL uses checksums and 4-byte records. '
-      'Standalone Zstandard uses `zstd_neo` level 3 without a checksum. '
+      'Standalone Zstandard uses `archive` level 3 without a checksum. '
       'gzip and zlib use the `dart:io` defaults.',
     )
     ..writeln();

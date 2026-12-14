@@ -1,8 +1,8 @@
 import 'dart:typed_data';
 
+import 'package:archive/archive.dart';
 import 'package:hashlib/codecs.dart';
 import 'package:openzl/openzl.dart';
-import 'package:zstd_neo/zstd_neo.dart';
 
 void main() {
   // 1000 timestamps, one minute apart, as 32-bit integers

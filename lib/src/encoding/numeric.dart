@@ -36,18 +36,29 @@ Plan? numericPlan(Uint8List src, int width, int budget) {
   final packed = packedSize(count, packedBits(union));
   if (constant &&
       packed > width + 4 &&
-      _continuesStride(bytes, width, sample * width, prev, step)) {
+      _continuesStride(src, width, sample + 1, prev, step)) {
     return _stridePlan(src, width, step, count);
   }
   return packed > budget ? null : deltaPlan(src, width, budget);
 }
 
-// Verify the stride beyond the sample, starting at its last word.
-bool _continuesStride(ByteData bytes, int width, int pos, int prev, int step) {
-  final mask = wordMask(width);
-  for (var i = pos + width; i < bytes.lengthInBytes; i += width) {
+// Verify the stride beyond the sample, from integer [from] on, where
+// [prev] is the integer before it.
+bool _continuesStride(Uint8List src, int width, int from, int prev, int step) =>
+    switch (width) {
+      1 => _strideHolds(src, from, prev, step, 0xff),
+      2 => _strideHolds(words16(src), from, prev, step, 0xffff),
+      _ => _strideHolds(words32(src), from, prev, step, 0xffffffff),
+    };
+
+// Each caller passes one list class, so each inlined copy reads one typed
+// list directly.
+@pragma('vm:prefer-inline')
+@pragma('dart2js:prefer-inline')
+bool _strideHolds(List<int> words, int from, int prev, int step, int mask) {
+  for (var i = from; i < words.length; i++) {
     prev = (prev + step) & mask;
-    if (readWord(bytes, i, width) != prev) {
+    if (words[i] != prev) {
       return false;
     }
   }

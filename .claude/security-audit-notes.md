@@ -22,7 +22,7 @@ SECURITY.md (what is in scope and what is not).
   transforms (`core/limits.dart`).
 - **Transforms** (`algorithms/`): LZ4, bit unpacking, constants, deltas and
   ZigZag, transposition, and the nested Zstandard output limit
-  (`zstd_neo`).
+  (`archive` in strict mode; it stops a block past the declared size).
 - **Arithmetic:** overflow and JavaScript integer precision in every size
   computation; empty blocks and empty streams.
 - **Stream adapters:** they buffer encoded input until close; only

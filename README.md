@@ -1,4 +1,4 @@
-<h1 align="center">openzl</h1>
+<h1 align="center">OpenZL</h1>
 
 <p align="center">
   <b>Pure Dart OpenZL compression for bytes and structured binary data.</b>
@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="https://pub.dev/packages/openzl"><img src="https://img.shields.io/pub/v/openzl?label=pub" alt="package version"></a>
-  <a href="https://dart.dev/resources/whats-new"><img src="https://img.shields.io/badge/dart-%3E%3D%203.13.5-0175C2?logo=dart&amp;logoColor=white" alt="dart support"></a>
+  <a href="https://dart.dev/resources/whats-new"><img src="https://img.shields.io/badge/dart-%3E%3D%203.0.0-0175C2?logo=dart&amp;logoColor=white" alt="dart support"></a>
   <a href="https://pub.dev/packages/openzl/score"><img src="https://img.shields.io/pub/likes/openzl?logo=dart" alt="likes"></a>
   <a href="https://pub.dev/packages/openzl/score"><img src="https://img.shields.io/pub/points/openzl?logo=dart&amp;color=teal" alt="pub points"></a>
   <a href="https://codecov.io/gh/bitanon/openzl"><img src="https://codecov.io/gh/bitanon/openzl/graph/badge.svg" alt="codecov"></a>
@@ -28,7 +28,7 @@ with Meta's C library, and the C library's frames in the supported graphs
 decode here. It runs on the Dart VM, Flutter and the web, with no native
 OpenZL library or build step. Its only dependencies are
 [hashlib](https://pub.dev/packages/hashlib), for XXH3 checksums, and
-[zstd_neo](https://pub.dev/packages/zstd_neo), for the Zstandard transform.
+[archive](https://pub.dev/packages/archive), for the Zstandard transform.
 
 ## ✨ Highlights
 
@@ -47,7 +47,7 @@ OpenZL library or build step. Its only dependencies are
 dart pub add openzl
 ```
 
-It needs Dart 3.13.5 or later. One import brings in the codec, its
+It needs Dart 3.0.0 or later. One import brings in the codec, its
 converters and the graphs:
 
 ```dart
@@ -68,6 +68,8 @@ a list of timestamps:
 ```dart
 import 'dart:typed_data';
 
+import 'package:archive/archive.dart';
+import 'package:hashlib/codecs.dart';
 import 'package:openzl/openzl.dart';
 
 void main() {
@@ -81,21 +83,30 @@ void main() {
   final frame = openzl.encode(input);
   final restored = openzl.decode(frame);
 
+  // Verify
+  assert(constantTimeEquals(input, restored));
+  print('${restored.length} bytes restored');
+
+  // Compression ratio
   final percent = 100 * frame.length / input.length;
   print('${input.length} bytes => ${frame.length} bytes >>> $percent%');
-  print('${restored.length} bytes restored');
+
+  // Comparison
+  final zstd = ZstdCodec().encode(input);
+  print('[zstd] ${input.length} bytes => ${zstd.length} bytes');
 }
 ```
 
 It prints:
 
 ```text
-4000 bytes => 46 bytes ~ 1.15%
 4000 bytes restored
+4000 bytes => 46 bytes >>> 1.15%
+[zstd] 4000 bytes => 2818 bytes
 ```
 
-Zstandard alone makes these bytes larger, 4,010 bytes: it looks for
-repeated byte strings, and no value repeats. OpenZL reads the bytes as
+Zstandard alone needs 61 times as many bytes: it looks for repeated byte
+strings, and no value repeats. OpenZL reads the bytes as
 32-bit integers and stores the step between them. The program is also in
 the [example](https://github.com/bitanon/openzl/tree/main/example) folder.
 
@@ -261,7 +272,7 @@ pass.
   the checksummed reference frames raises `FormatException`, and the
   rejection tests match each error message in full.
 - **Every platform.** The suite runs on the Dart VM and Node.js on Linux,
-  macOS and Windows, with Dart 3.13.5 and the latest stable, and on Chrome
+  macOS and Windows, with Dart 3.0.0 and the latest stable, and on Chrome
   as WebAssembly. It covers every line of `lib/`.
 - **A consumer app.** `test_integration/` calls every public API element the
   way an application does.
@@ -290,22 +301,22 @@ Each cell shows **encode / decode** for one 1 MiB block. Bold marks the highest 
 
 | Graph       |                Text |            Counters |              Random |
 | :---------- | ------------------: | ------------------: | ------------------: |
-| `auto`      |  666.5 / **2694.2** |      1087.0 / 889.8 |      736.5 / 1755.3 |
-| `store`     | **1319.2** / 1731.4 | **1347.4** / 1768.6 | **1361.5** / 1746.2 |
-| `bitpack`   |       150.3 / 340.2 | 1333.9 / **1844.2** | 1335.3 / **1828.8** |
-| `delta32`   |       752.1 / 484.8 |       468.9 / 429.1 |       498.8 / 475.6 |
-| `transpose` |       407.7 / 666.6 |       430.0 / 608.5 |       420.7 / 678.5 |
-| `lz4`       |     1049.2 / 2678.7 |      816.4 / 1350.1 |      702.9 / 1787.6 |
-| `zstd`      |      757.9 / 2617.0 |       120.4 / 223.2 |       439.2 / 802.8 |
+| `auto`      |      694.1 / 3147.6 |     1339.0 / 1500.0 |      806.1 / 2218.6 |
+| `store`     | **1583.7** / 2231.2 | **1592.3** / 2255.0 | **1618.0** / 2213.4 |
+| `bitpack`   |       335.9 / 486.7 | 1547.4 / **2327.1** |     1583.1 / 2329.8 |
+| `delta32`   |      1154.3 / 844.4 |      1207.5 / 744.3 |      1201.6 / 838.3 |
+| `transpose` |       415.7 / 710.9 |       473.8 / 664.1 |       453.8 / 740.9 |
+| `lz4`       | 1100.9 / **3228.4** |      912.1 / 1659.1 |  796.1 / **2336.1** |
+| `zstd`      |     1357.3 / 1914.2 |       255.3 / 489.9 |      619.8 / 1525.2 |
 
 <details>
 <summary>Default graph · encode / decode time per call by size</summary>
 
-| Input |                Text |            Counters |              Random |
-| :---- | ------------------: | ------------------: | ------------------: |
-| 32 B  | 1.49 µs / 242.11 ns | 3.75 µs / 446.21 ns |  1.01 µs / 240.7 ns |
-| 1 KiB | 3.06 µs / 871.98 ns |    4.55 µs / 1.9 µs |   3.56 µs / 1.17 µs |
-| 1 MiB |  1.5 ms / 371.17 µs | 919.95 µs / 1.12 ms | 1.36 ms / 569.71 µs |
+| Input |                Text |              Counters |              Random |
+| :---- | ------------------: | --------------------: | ------------------: |
+| 32 B  | 1.38 µs / 243.27 ns |    3.6 µs / 435.32 ns | 1.01 µs / 243.09 ns |
+| 1 KiB | 3.04 µs / 796.68 ns |     4.47 µs / 1.46 µs | 3.42 µs / 995.59 ns |
+| 1 MiB |  1.44 ms / 317.7 µs | 746.81 µs / 666.67 µs | 1.24 ms / 450.74 µs |
 
 </details>
 
@@ -321,8 +332,8 @@ Original size (1 MiB) divided by complete frame size. **Bold** marks the smalles
 | OpenZL delta32   | 0.99996× · 1,048,613 B |      15.99× · 65,578 B |     0.99996× · 1,048,613 B |
 | OpenZL transpose |      240.33× · 4,363 B |      122.93× · 8,530 B |     0.99997× · 1,048,612 B |
 | OpenZL lz4       |      249.54× · 4,202 B | 0.99611× · 1,052,672 B |     0.99606× · 1,052,724 B |
-| OpenZL zstd      |       5637.51× · 186 B |      1.41× · 743,489 B |     0.99994× · 1,048,636 B |
-| Zstandard        |    **6553.6×** · 160 B |      1.41× · 743,462 B |     0.99997× · 1,048,609 B |
+| OpenZL zstd      |       5857.97× · 179 B |      1.51× · 693,264 B |     0.99994× · 1,048,636 B |
+| Zstandard        |   **6853.44×** · 153 B |      1.51× · 693,237 B |     0.99997× · 1,048,609 B |
 | gzip             |      334.47× · 3,135 B |      1.56× · 674,323 B |     0.99967× · 1,048,919 B |
 | zlib             |      335.76× · 3,123 B |      1.56× · 674,311 B |     0.99968× · 1,048,907 B |
 
@@ -332,24 +343,24 @@ Each codec receives the same 1 MiB input and decodes its own frame. Bars scale t
 
 | Input        | Codec       |        Encode (MiB/s) |        Decode (MiB/s) |
 | :----------- | :---------- | --------------------: | --------------------: |
-| **Text**     | OpenZL auto |      666.5 `██████▏·` |     2694.2 `████▉···` |
-|              | Zstandard   |  **865.7** `████████` | **4450.5** `████████` |
-|              | gzip        |      305.6 `██▉·····` |     1632.8 `██▉·····` |
-|              | zlib        |      305.5 `██▉·····` |     1715.6 `███▏····` |
-| **Counters** | OpenZL auto | **1087.0** `████████` |  **889.8** `████████` |
-|              | Zstandard   |      131.2 `█·······` |      250.3 `██▎·····` |
-|              | gzip        |       65.8 `▌·······` |      378.5 `███▍····` |
-|              | zlib        |       65.9 `▌·······` |      375.4 `███▍····` |
-| **Random**   | OpenZL auto |  **736.5** `████████` | **1755.3** `████████` |
-|              | Zstandard   |      653.8 `███████▏` |     1497.5 `██████▉·` |
-|              | gzip        |       63.4 `▊·······` |     1374.0 `██████▎·` |
-|              | zlib        |       63.6 `▊·······` |     1432.8 `██████▌·` |
+| **Text**     | OpenZL auto |      694.1 `█████▌··` | **3147.6** `████████` |
+|              | Zstandard   | **1019.1** `████████` |      910.4 `██▍·····` |
+|              | gzip        |      302.4 `██▍·····` |     1646.2 `████▏···` |
+|              | zlib        |      302.5 `██▍·····` |     1763.8 `████▌···` |
+| **Counters** | OpenZL auto | **1339.0** `████████` | **1500.0** `████████` |
+|              | Zstandard   |      273.0 `█▋······` |      416.8 `██▎·····` |
+|              | gzip        |       66.4 `▍·······` |      387.8 `██▏·····` |
+|              | zlib        |       66.4 `▍·······` |      385.6 `██······` |
+| **Random**   | OpenZL auto |      806.1 `███████▏` | **2218.6** `████████` |
+|              | Zstandard   |  **897.6** `████████` |     1060.9 `███▉····` |
+|              | gzip        |       63.3 `▋·······` |     1446.1 `█████▎··` |
+|              | zlib        |       63.6 `▋·······` |     1540.6 `█████▌··` |
 
 **Inputs** · Repeated sensor text, consecutive little-endian 32-bit integers and pseudorandom bytes (seed 421).
 
-**Settings** · OpenZL uses checksums and 4-byte records. Standalone Zstandard uses `zstd_neo` level 3 without a checksum. gzip and zlib use the `dart:io` defaults.
+**Settings** · OpenZL uses checksums and 4-byte records. Standalone Zstandard uses `archive` level 3 without a checksum. gzip and zlib use the `dart:io` defaults.
 
-> Measured on 16 logical processors; windows "Windows 10 Pro for Workstations" 10.0 (Build 19045); Dart 3.14.3 (stable) (Tue Dec 8 00:01:08 2026 -0800) on "windows_x64", AOT
+> Measured on 16 logical processors; windows "Windows 10 Pro for Workstations" 10.0 (Build 19045); Dart 3.14.3 (stable) (Tue Dec 8 00:01:08 2026 -0800) on "windows_x64", AOT; peak memory 148 MiB
 
 <!-- end BENCHMARK.md -->
 

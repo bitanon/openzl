@@ -5,6 +5,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:openzl/src/algorithms/bitpack.dart';
+import 'package:openzl/src/algorithms/unpack.dart';
 import 'package:test/test.dart';
 
 import '../utils.dart';

@@ -15,7 +15,9 @@ second.
 
 Dependencies: `hashlib` (XXH3 checksums), a sibling usually at `../hashlib`
 (locate it, don't assume), linked through pub.dev, never a path dependency;
-and `zstd_neo` (the Zstandard transform), a third-party package. A hashlib
+and `archive` (the Zstandard transform), a third-party package whose
+decoder must run with `throwOnError: true`: without it, corrupt input
+decodes to whatever came out instead of throwing. A hashlib
 change reaches openzl only after it is published and `hashlib: ^X.Y.Z` is
 bumped here. A path `dependency_overrides:` is fine for a local experiment,
 never committed.
@@ -84,8 +86,8 @@ Each shared skill reads this repository's notes in
   supertype and its chunked sink), `checksum.dart` (the low 32 bits of
   XXH3).
 - `lib/src/algorithms/`: one file per transform family, both directions:
-  `bitpack`, `constant`, `delta` (delta and ZigZag), `lz4`, `transpose`,
-  `zstd`.
+  `bitpack` (with `unpack` for decoding), `constant`, `delta` (delta and
+  ZigZag), `lz4`, `transpose`, `zstd`.
 - `lib/src/encoding/`: `header.dart` and `block.dart` (the bytes of the
   frame header and of each block), `plan.dart` (a block's graph and its
   prefix bytes), `select.dart` (graph selection), `numeric.dart` (the
@@ -96,6 +98,8 @@ Each shared skill reads this repository's notes in
   `transforms.dart` (each transform's checks, then its algorithm).
 - `test/`: `openzl_test.dart` (known answers, round trips, streams),
   `decoder_test.dart` (rejection, truncation, mutation),
+  `compare/bitpack_test.dart` (bit packing against the OpenZL spec),
+  `benchmark_test.dart` (VM only: the benchmark and README tools),
   `fixtures/openzl_vectors.dart` (frames from the C library); the layout
   is in `.claude/testing-notes.md`. `test_integration/` (a separate
   consumer app that runs every public feature and realistic scenarios, one
@@ -117,13 +121,13 @@ If a task requires breaking one, the task is wrong: stop and say so.
    allocating or expanding; keep every intermediate stream within the
    remaining output limit. Reject unsupported or corrupt frames with
    `FormatException` and invalid API arguments with `ArgumentError`.
-3. **SDK floor 3.13.5**, set by `zstd_neo`: every release of it requires
-   that SDK. Never raise the SDK constraint to make an error go away.
+3. **SDK floor 3.0.0**,The floor also fixes the formatter style. Never
+   raise the SDK constraint to make an error go away.
 4. **The web is first-class.** On JavaScript, ints are 53-bit doubles and
    bitwise operations are 32-bit: keep products below 2^53 and shifted
    values within 32 bits (the comments in `lz4.dart` and `numeric.dart`
    show how). Wasm ints are 64-bit. Never import `dart:io` in `lib/`.
-5. **Runtime dependencies are `hashlib` and `zstd_neo` only.** Pure Dart:
+5. **Runtime dependencies are `hashlib` and `archive` only.** Pure Dart:
    the C program in `tool/` is a development aid, never a dependency.
 6. **Everything exported is frozen API.** Changes go through
    `@Deprecated` + replacement + breaking-change CHANGELOG entry +

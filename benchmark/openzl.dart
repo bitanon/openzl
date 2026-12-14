@@ -51,10 +51,22 @@ List<int> checkedFrame(
   Uint8List input,
 ) {
   final frame = codec.encode(input);
-  if (!deepEquals(codec.decode(frame), input)) {
+  if (!_sameBytes(codec.decode(frame), input)) {
     throw StateError('$name failed to restore ${input.length} bytes');
   }
   return frame;
+}
+
+bool _sameBytes(List<int> a, List<int> b) {
+  if (a.length != b.length) {
+    return false;
+  }
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) {
+      return false;
+    }
+  }
+  return true;
 }
 
 SyncBenchmark _row(
@@ -80,12 +92,12 @@ Future<Comparison> measure(
   required bool encode,
   StringSink? out,
 }) {
-  return runComparison(
+  return compareTable(
     title: encode ? 'Encode' : 'Decode',
     columns: patterns,
-    groupHeader: 'Size',
+    suiteHeader: 'Size',
     rowHeader: 'Codec',
-    groups: {
+    suites: {
       for (final MapEntry(:key, :value) in inputs.entries)
         key: (column) => [
           for (final entry
@@ -99,11 +111,11 @@ Future<Comparison> measure(
     // for both directions. --verify also compares decoders with each other.
     verify: encode ? false : null,
     out: out,
-    renderer: BenchmarkSettings.current.renderer ?? const TextTableRenderer(),
+    renderer: RunSettings.current.renderer ?? const TextRenderer(),
   );
 }
 
-Future<void> main(List<String> args) => runMain(args, () async {
+Future<void> main(List<String> args) => microbench(args, () async {
   final inputs = corpus();
   await measure(graphs, inputs, encode: true);
   await measure(graphs, inputs, encode: false);

@@ -4,7 +4,6 @@
 import 'dart:typed_data';
 
 import '../core/format.dart';
-import '../core/limits.dart';
 
 /// Even a stream of zeros needs one bit per value.
 int packedBits(int union) => union == 0 ? 1 : union.bitLength;
@@ -36,17 +35,46 @@ int packedBits(int union) => union == 0 ? 1 : union.bitLength;
   return (packedBits(union & 255), same);
 }
 
-/// Packs [values] in [bits] bits each.
+/// Packs [values], bytes or 32-bit integers, in [bits] bits each.
 ///
-/// OpenZL bit streams run least significant bit first. Spill whole bytes
-/// before combining a wide value so no shift needs more than 32 bits on JS.
+/// OpenZL bit streams run least significant bit first.
 Uint8List pack(List<int> values, int bits) {
-  if (bits == 8 && values is Uint8List) {
-    return values;
+  if (values is Uint32List) {
+    if (bits == 32 && Endian.host == Endian.little) {
+      return Uint8List.sublistView(values);
+    }
+    return bits > 24 ? _packWide(values, bits) : _pack(values, bits);
   }
-  if (bits == 32 && values is Uint32List && Endian.host == Endian.little) {
-    return Uint8List.sublistView(values);
+  final bytes = values is Uint8List ? values : Uint8List.fromList(values);
+  return bits == 8 ? bytes : _pack(bytes, bits);
+}
+
+// Values of at most 24 bits: fewer than 8 bits wait in the accumulator, so
+// it never holds more than 31, exact with 32-bit shifts on JS. Each caller
+// passes one list class, so each inlined copy reads one typed list.
+@pragma('vm:prefer-inline')
+@pragma('dart2js:prefer-inline')
+Uint8List _pack(List<int> values, int bits) {
+  final out = Uint8List(packedSize(values.length, bits));
+  var p = 0, acc = 0, used = 0;
+  for (var i = 0; i < values.length; i++) {
+    acc |= values[i] << used;
+    used += bits;
+    while (used >= 8) {
+      out[p++] = acc & 255;
+      used -= 8;
+      acc >>>= 8;
+    }
   }
+  if (used > 0) {
+    out[p] = acc;
+  }
+  return out;
+}
+
+// Values of 25 to 32 bits spill whole bytes before combining the rest, so
+// no shift needs more than 32 bits on JS.
+Uint8List _packWide(Uint32List values, int bits) {
   final out = Uint8List(packedSize(values.length, bits));
   var p = 0, acc = 0, used = 0;
   for (var i = 0; i < values.length; i++) {
@@ -78,41 +106,4 @@ Uint8List pack(List<int> values, int bits) {
 List<int> packHeader(int count, int bits, int width) {
   final extra = ((8 - (count * bits & 7)) & 7) ~/ bits;
   return [((width.bitLength - 1) << 6) | (bits - 1), if (extra != 0) extra];
-}
-
-/// Unpacks [src] as its [header] describes into values of [width] bytes,
-/// writing at most [limit] bytes.
-Uint8List unpack(Uint8List src, Uint8List header, int width, int limit) {
-  final bits = 1 + (header[0] & 63);
-  final extra = header.length == 2 ? header[1] : 0;
-  final count = src.length * 8 ~/ bits - extra;
-  if (bits > width * 8 || count < 0 || packedSize(count, bits) != src.length) {
-    throw const FormatException('Invalid packed length');
-  }
-  checkOutputSize(count * width, limit);
-  if (bits == width * 8) {
-    return Uint8List.fromList(src);
-  }
-  final out = Uint8List(count * width);
-  // Each value ends with 1 to 8 bits. Only that last piece can change
-  // the number of bits carried over to the next value.
-  final whole = (bits - 1) ~/ 8;
-  final tail = bits - whole * 8;
-  final mask = (1 << tail) - 1;
-  var pos = 0, available = 0, acc = 0;
-  for (var i = 0; i < out.length; i += width) {
-    for (var j = 0; j < whole; j++) {
-      acc |= src[pos++] << available;
-      out[i + j] = acc & 255;
-      acc >>>= 8;
-    }
-    if (available < tail) {
-      acc |= src[pos++] << available;
-      available += 8;
-    }
-    out[i + whole] = acc & mask;
-    acc >>>= tail;
-    available -= tail;
-  }
-  return out;
 }

@@ -3,7 +3,7 @@
 
 import 'dart:typed_data';
 
-import 'package:zstd_neo/zstd_neo.dart' show ZstdCodec, ZstdException;
+import 'package:archive/archive.dart' show ZstdDecoder, ZstdEncoder;
 
 import '../core/limits.dart';
 import '../core/reader.dart';
@@ -12,7 +12,7 @@ import '../core/reader.dart';
 /// element width, one, then a Zstandard frame without its magic number.
 Uint8List compressZstd(Uint8List src) {
   // The width replaces the Zstandard magic number in OpenZL v9+.
-  final frame = const ZstdCodec().compress(src);
+  final frame = ZstdEncoder(level: 3).encodeBytes(src);
   frame[3] = 1;
   return Uint8List.sublistView(frame, 3);
 }
@@ -59,15 +59,12 @@ Uint8List decodeZstd(ByteReader r, int version, int limit) {
       : (Uint8List(r.data.length - start + 4)
           ..setAll(0, const [40, 181, 47, 253])
           ..setRange(4, r.data.length - start + 4, r.data, start));
-  final Uint8List out;
+  // The decoder stops a block after the declared size, which the limit has
+  // checked, and copies an output that fills less than half its buffer.
+  // Strict mode reports every data error as a FormatException.
   try {
-    out = const ZstdCodec().decode(frame, maxOutputLength: size);
-  } on ZstdException {
+    return ZstdDecoder().decodeBytes(frame, throwOnError: true);
+  } on FormatException {
     throw const FormatException('Corrupt Zstandard payload');
   }
-  // The output is a view with up to a 128 KiB block of slack after it. Copy
-  // a small output, so a frame of small blocks does not keep the slack.
-  return out.buffer.lengthInBytes > 2 * out.length
-      ? Uint8List.fromList(out)
-      : out;
 }

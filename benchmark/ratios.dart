@@ -4,15 +4,15 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:archive/archive.dart' show ZstdCodec;
 import 'package:microbench/microbench.dart';
-import 'package:zstd_neo/zstd_neo.dart';
 
 import 'openzl.dart';
 
 /// Standalone codecs use the same public one-shot API as the OpenZL graphs.
 final Codecs algorithms = {
   ...graphs,
-  'Zstandard': const ZstdCodec(),
+  'Zstandard': const ZstdCodec(frameChecksum: false),
   'gzip': gzip,
   'zlib': zlib,
 };

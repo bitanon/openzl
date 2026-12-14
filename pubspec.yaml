@@ -11,9 +11,8 @@ topics:
   - codec
   - binary
 
-# Every zstd_neo release requires Dart 3.13.5.
 environment:
-  sdk: ^3.13.5
+  sdk: ^3.0.0
 
 platforms:
   android:
@@ -24,13 +23,13 @@ platforms:
   windows:
 
 dependencies:
+  archive: ^4.7.1
   hashlib: ^4.2.0
-  zstd_neo: ^3.0.0
 
 dev_dependencies:
-  lints: ^6.1.0
-  test: ^1.28.0
-  microbench: ^0.9.2
+  lints: '>=2.0.0 <7.0.0'
+  test: '>=1.23.0 <2.0.0'
+  microbench: ^0.10.1
 
 funding:
   - https://paypal.me/bitan0n

@@ -12,6 +12,11 @@ test/
   openzl_test.dart        known answers from the C library, round trips,
                           checksums, ownership, stream adapters, boundaries
   decoder_test.dart       rejection, truncation and single-bit mutation
+  benchmark_test.dart     VM only: the benchmark corpus, ratio table, report
+                          and README sync tool
+  compare/
+    bitpack_test.dart     bit packing against the OpenZL spec: byte scan,
+                          bit placement, headers, every width and offset
   fixtures/
     openzl_vectors.dart   frames written by Meta OpenZL at the pinned revision
   utils.dart              fromHex and the throwsWith matcher
