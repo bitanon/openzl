@@ -11,6 +11,8 @@ where the two disagree.
 |---|---|---|
 | integration | `cd test_integration && dart pub get && dart run main.dart`, then `dart run tool/check_integration_api.dart` | always |
 | reference | `dart run tool/check_reference.dart build/reference` (`build/reference.exe` on Windows) | frame reading or writing changed and the C helper is built; report it apart from the CI gates |
+| API docs | `dart doc --output build/doc`: 0 warnings, and the 3 category pages in `build/doc/topics/` | a doc comment, `{@category}` line, guide or `dartdoc_options.yaml` changed |
+| examples | `dart run example/openzl_example.dart` and `dart run example/showcase_example.dart`; their output matches the README and `screenshots/showcase.png` | an example, the encoder or a guide changed |
 
 ## On failure
 

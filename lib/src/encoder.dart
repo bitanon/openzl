@@ -13,6 +13,9 @@ import 'encoding/select.dart';
 import 'graph.dart';
 
 /// Converts byte lists to OpenZL version 28 frames with one serial input.
+///
+/// {@category Codec and streams}
+/// {@category Graphs}
 final class OpenZLEncoder extends ByteConverter {
   /// Creates an encoder with a fixed [graph] selection policy.
   const OpenZLEncoder({

@@ -107,7 +107,31 @@ Each shared skill reads this repository's notes in
   vectors, and throws at the end on any failure; a new public symbol gets
   a call there), `benchmark/`, `tool/` (`reference.c`, the C test oracle,
   and `check_reference.dart`, which drives it).
+- `example/`: `openzl_example.dart` (the README Quickstart, verbatim) and
+  `showcase_example.dart` (the tour in the README picture). `guides/` and
+  `screenshots/`: see Docs and screenshots.
 - Generated, never edit: `doc/`, `coverage/`, `build/`, `.dart_tool/`.
+
+## Docs and screenshots
+
+- `guides/`: user and contributor guides, beginner to advanced, indexed
+  by `guides/README.md` and linked from the README's Guides table. `doc/`
+  is only dartdoc output. Every guide ends with an "[All guides](README.md)
+  · Next: ..." line in the index's order. A guide's code is run before it
+  is written down, and its numbers and outputs are the ones printed.
+- `dartdoc_options.yaml` makes three guides the pages of the API's
+  categories: Codec and streams (`streams-and-files.md`), Graphs
+  (`choosing-a-graph.md`) and Untrusted frames (`untrusted-frames.md`).
+  Every public top-level element ends its doc comment with one or more
+  `{@category ...}` lines: give a new one the categories it belongs to,
+  and update the guide when it changes what the guide says.
+- `screenshots/`: the images pub.dev shows (`screenshots:` in
+  `pubspec.yaml`), captured from real output with a transparent page, for
+  light and dark themes: `showcase.png`, the output of
+  `example/showcase_example.dart` that the README shows too, and
+  `benchmark.png`, BENCHMARK.md's "Codec throughput" section as GitHub
+  shows it. Capture them again when that output or BENCHMARK.md changes.
+  pana checks them with the WebP tools, which its CI job installs.
 
 ## Hard rules
 

@@ -1,0 +1,103 @@
+# Performance and platforms
+
+This guide covers what openzl costs in time and memory, how to choose a
+graph for speed, and how it behaves on each platform. The numbers come from
+[BENCHMARK.md](../BENCHMARK.md), where the "Measured on" line names the
+machine. Measure your own data before you decide.
+
+## What automatic selection costs
+
+`auto` builds several candidates for each block and keeps the smallest, so
+it encodes more slowly than any single graph it tries. Decoding runs only
+the chosen transforms, so it is as fast as that graph alone.
+
+| 1 MiB of        | `auto` encode / decode | Fastest explicit graph            |
+| --------------- | ---------------------: | --------------------------------- |
+| Text            |    694 / 3,148 MiB/s   | `lz4`: 1,101 / 3,228 MiB/s        |
+| Counters        |  1,339 / 1,500 MiB/s   | `store`: 1,592 / 2,255 MiB/s      |
+| Random bytes    |    806 / 2,219 MiB/s   | `store`: 1,618 / 2,213 MiB/s      |
+
+On text, `auto` picks LZ4 after it has tried the other candidates, so
+asking for `lz4` gives the same frame in less time. On counters, `auto`
+finds the stride and writes 48 bytes; no explicit graph comes close. On
+random bytes, it falls back to stored bytes.
+
+So:
+
+- Keep `auto` when the data varies or you are not sure of its shape.
+- Name the graph when you know which one wins: `lz4` for text that must
+  encode fast, `zstd` for text that must be small, `transpose` for records.
+  [Choosing a graph](choosing-a-graph.md) shows how to measure each.
+- `zstd` is slow on data that is not text: 255 MiB/s encoding counters,
+  against 1,339 for `auto`.
+
+## Small inputs
+
+Every frame carries a header, the transform table of each block and,
+by default, checksums. An empty frame is 20 bytes, 11 without checksums.
+Each call also has a fixed time cost: about 1 to 4 µs to encode 32 bytes
+and 250 to 450 ns to decode them.
+
+When you compress many small messages, such as single records, put a batch
+of them in one frame. The frame overhead is paid once and the transforms
+see enough data to find structure. `auto` stores any block of 8 bytes or
+fewer as is, and tries the numeric pipelines only from 32 bytes.
+
+## Large inputs and memory
+
+The encoder splits its input into blocks of 1 MiB and chooses a graph for
+each one, so a large input costs about the same per byte as a 1 MiB one.
+Memory is another matter: `encode` and `decode` hold the whole input and
+the whole output, and the stream adapters collect the whole input before
+they start. Plan for about twice the data size in memory, plus the
+intermediate streams of one block.
+
+To keep memory flat, split large data into separate frames of a size you
+choose, as [Streams and files](streams-and-files.md#several-frames-in-one-file)
+shows.
+
+## Checksums
+
+Checksums cost 1 byte in the header and 8 per block. They are XXH3, from
+[hashlib](https://pub.dev/packages/hashlib), and the decoder verifies them
+whenever a frame has them. Leave them on unless the frames already travel inside something
+that checks integrity, and the bytes matter.
+
+## Platforms
+
+openzl is pure Dart, so the same code runs on the Dart VM, Flutter on every
+platform, and the web through dart2js and dart2wasm. Each platform writes
+the same frames, byte for byte, and the test suite runs on all of them.
+
+Speed is a different matter:
+
+- **The VM comes first.** The code is tuned for the Dart VM, AOT and JIT,
+  which is where Flutter apps and servers run. The benchmark tables are
+  VM numbers.
+- **dart2js** represents integers as 64-bit floating-point numbers, exact
+  only to 53 bits, with 32-bit bitwise operations. The code keeps every
+  product below 2^53 and every shifted value within 32 bits, so the output
+  is the same, but some steps take a slower path. Checksums, for example,
+  read the low 32 bits of XXH3 from the digest bytes instead of from a
+  64-bit integer.
+- **dart2wasm** has real 64-bit integers and runs the VM's code paths.
+
+If the web matters to you, measure there: the benchmark suite runs under
+`dart run` only, but you can time `openzl.encode` in your own app.
+
+## Measuring your data
+
+The benchmark suite uses [microbench](https://pub.dev/packages/microbench):
+
+```sh
+dart run benchmark/benchmark.dart --quick --verify   # every table, quickly
+dart run benchmark/ratios.dart                       # frame sizes only
+```
+
+For your own data, time a loop around `encode` and `decode` after a few
+warm-up calls, and compare frame sizes with the loop in
+[Choosing a graph](choosing-a-graph.md#measure-on-your-own-data). Run
+it compiled with `dart compile exe` to see the speed a Flutter app or a
+server gets.
+
+[All guides](README.md) · Next: [Architecture](architecture.md)

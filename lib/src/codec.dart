@@ -9,6 +9,8 @@ import 'encoder.dart';
 import 'graph.dart';
 
 /// The default codec, with automatic graph selection and both checksums.
+///
+/// {@category Codec and streams}
 const openzl = OpenZLCodec();
 
 /// A byte codec for one complete OpenZL frame per conversion.
@@ -16,6 +18,8 @@ const openzl = OpenZLCodec();
 /// Both directions accept byte lists. A [Uint8List] avoids an input copy.
 /// Chunked conversions buffer all input, up to [maxInputSize], until the
 /// sink is closed.
+///
+/// {@category Codec and streams}
 final class OpenZLCodec extends Codec<List<int>, List<int>> {
   /// Builds a codec. [graph], [recordWidth] and [checksum] apply to
   /// encoding, [maxOutputSize] to decoding and [maxInputSize] to both.

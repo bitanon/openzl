@@ -1,0 +1,12 @@
+dartdoc:
+  categoryOrder:
+    - "Codec and streams"
+    - "Graphs"
+    - "Untrusted frames"
+  categories:
+    "Codec and streams":
+      markdown: guides/streams-and-files.md
+    "Graphs":
+      markdown: guides/choosing-a-graph.md
+    "Untrusted frames":
+      markdown: guides/untrusted-frames.md

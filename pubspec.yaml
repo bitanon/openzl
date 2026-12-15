@@ -3,13 +3,21 @@ description: Pure Dart OpenZL frame compression and decompression for byte
   streams and structured binary data.
 homepage: https://bitanon.dev/openzl
 repository: https://github.com/bitanon/openzl
-version: 0.2.0
+version: 0.3.0
 
 topics:
   - compression
   - openzl
   - codec
   - binary
+
+screenshots:
+  - description: A tour of openzl in a terminal, comparing frame sizes with
+      Zstandard on numbers, records and text, and rejecting bad frames.
+    path: screenshots/showcase.png
+  - description: Codec throughput against Zstandard, gzip and zlib, as
+      GitHub shows BENCHMARK.md.
+    path: screenshots/benchmark.png
 
 environment:
   sdk: ^3.0.0

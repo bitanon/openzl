@@ -1,0 +1,92 @@
+# How OpenZL works
+
+This guide explains the ideas behind openzl in plain words: what a frame
+holds, how a block is compressed, and why that beats a generic compressor
+on numbers. The [vocabulary](vocabulary.md) defines each term.
+
+## Generic and format-aware compression
+
+Zstandard, gzip and LZ4 find byte strings that occurred before and replace
+them with a short reference back. That works well on text and on any data
+that repeats itself. It does little for a list of numbers in which no value
+repeats, such as timestamps that grow by one minute each.
+
+[OpenZL](https://github.com/meta/openzl), from Meta, adds steps that
+understand the shape of the data first. Read the bytes as 32-bit integers,
+store the difference between each integer and the one before, and the
+timestamps become the same small number again and again. That small,
+repetitive list compresses to almost nothing. Each step is a **transform**,
+and the chain of transforms is a **graph**.
+
+## A frame
+
+`openzl.encode` writes one **frame**, the unit you store or send:
+
+| Part         | What it holds                                                                          |
+| ------------ | -------------------------------------------------------------------------------------- |
+| Header       | The magic number and format version, flags, the input, its size and a header checksum. |
+| Blocks       | The data, in blocks of up to 1 MiB, each compressed on its own.                        |
+| End          | A zero byte that ends the list of blocks.                                              |
+
+With checksums on, each block also carries XXH3 checksums of its
+compressed bytes and of the bytes it restores to. The decoder checks them
+and throws `FormatException` on a mismatch.
+
+## A block
+
+Each block records its own graph: the transforms the encoder applied, with
+a few bytes of settings for each, and the stream that is left at the end.
+The decoder reads that list and undoes the transforms in reverse order.
+That is why `openzl.decode` needs no options: everything it needs is in the
+frame.
+
+Because every block chooses on its own, a file whose first megabyte is
+numbers and whose second is text can use a numeric graph for one block and
+LZ4 for the other.
+
+## What the default graph tries
+
+`OpenZLGraph.auto` builds several candidates for each block, measures each
+one with its headers, and keeps the smallest:
+
+1. **Stored.** The bytes as they are. Blocks of 8 bytes or less stay
+   stored.
+2. **Constant.** One byte repeated: stored once with a count.
+3. **LZ4.** For repeated strings, as in text.
+4. **Bit packing.** When the largest byte needs fewer than 8 bits, every
+   byte is stored in that many bits.
+5. **Numbers.** The block read as 32-, 16- and 8-bit integers. A constant
+   step becomes the first value, the step and a count. Otherwise the
+   differences are ZigZag encoded, so small negative steps become small
+   numbers too, and bit packed.
+
+The first 32 differences decide whether a numeric candidate is worth
+building at all, so the cost of trying stays low. If nothing beats the
+stored bytes, the block is stored, and a frame grows by only its header
+and checksums.
+
+## The timestamps, step by step
+
+The [Quickstart](../README.md#-quickstart) compresses 1000 timestamps one
+minute apart. The default graph reads them as 32-bit integers and finds the
+same step, 60, between each pair. The block then holds:
+
+- the first timestamp, 1767225600;
+- the step, 60, once;
+- the count, 999.
+
+To decode, the decoder repeats the step 999 times, then adds the steps up
+from the first timestamp. 4000 bytes become a 46-byte frame, most of it
+header, transform settings and checksums.
+
+## What openzl does not do
+
+openzl writes and reads a subset of the OpenZL format: one input per frame,
+a linear chain of transforms per block, and the standard transforms listed
+in the [README](../README.md#-compatibility-and-limits). Meta's C library
+can do more: branching graphs, entropy-only codecs, custom transforms,
+trained dictionaries, and several or typed inputs per frame. Frames that
+use those features raise `FormatException` here. [Interoperability](interoperability.md)
+has the details.
+
+[All guides](README.md) · Next: [Choosing a graph](choosing-a-graph.md)

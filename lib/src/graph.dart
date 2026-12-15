@@ -2,6 +2,8 @@
 // All rights reserved. Check LICENSE file for details.
 
 /// A compression graph for each block of an OpenZL frame.
+///
+/// {@category Graphs}
 enum OpenZLGraph {
   /// Choose among stored, constant, bit-packed, delta and LZ4 blocks.
   auto,

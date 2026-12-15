@@ -17,6 +17,9 @@ import 'decoding/header.dart';
 /// Each transform that writes bytes counts them plus 4 KiB, and the
 /// transforms of a frame may count at most eight times its output size plus
 /// 64 KiB, which keeps decoding time in proportion to the output.
+///
+/// {@category Codec and streams}
+/// {@category Untrusted frames}
 final class OpenZLDecoder extends ByteConverter {
   /// Creates a decoder with inclusive output and input limits in bytes.
   const OpenZLDecoder({this.maxOutputSize = 256 << 20, this.maxInputSize})

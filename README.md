@@ -21,6 +21,12 @@
   Guides and API reference: <a href="https://bitanon.dev/openzl/"><b>bitanon.dev/openzl</b></a>
 </p>
 
+<p align="center">
+  <img src="https://raw.githubusercontent.com/bitanon/openzl/main/screenshots/showcase.png" alt="The output of example/showcase_example.dart in a terminal: OpenZL frame sizes against standalone Zstandard for timestamps, temperatures, sensor records, RGB pixels and an access log, then a corrupted frame, 16 MiB of zeros and an output limit, each rejected or bounded" width="900">
+  <br>
+  <sub>The output of <a href="https://github.com/bitanon/openzl/blob/main/example/showcase_example.dart"><code>example/showcase_example.dart</code></a>, as printed.</sub>
+</p>
+
 A pure Dart encoder and decoder for a subset of the
 [OpenZL frame format](https://github.com/meta/openzl/blob/eff3d2c8db854108e8b5b6ce178a41640740f3c9/src/openzl/common/wire_format.h),
 from Meta's format-aware compression framework. Frames written here decode
@@ -108,7 +114,40 @@ It prints:
 Zstandard alone needs 61 times as many bytes: it looks for repeated byte
 strings, and no value repeats. OpenZL reads the bytes as
 32-bit integers and stores the step between them. The program is also in
-the [example](https://github.com/bitanon/openzl/tree/main/example) folder.
+the [example](https://github.com/bitanon/openzl/tree/main/example) folder,
+beside [`example/showcase_example.dart`][showcase-example], which prints
+the tour in the picture above.
+
+## 📚 Guides
+
+Start with the first two, then pick the task at hand. The
+[guide index][guide-index] says what each one covers, and the
+[API reference](https://pub.dev/documentation/openzl/latest/) groups every
+symbol under the same topics.
+
+| Section     | Guides                                                                                                                                                                                                     |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Get started | [Getting started][getting-started] · [How OpenZL works][how-openzl-works]                                                                                                                                  |
+| How-to      | [Choosing a graph][choosing-a-graph] · [Shaping data for compression][shaping-data] · [Streams and files][streams-and-files] · [Decoding untrusted frames][untrusted-frames] · [Interoperability][interop] |
+| Advanced    | [Performance and platforms][performance-and-platforms]                                                                                                                                                     |
+| Contributor | [Architecture][architecture] · [Contributing][contributing] · [Testing][testing] · [Benchmarking][benchmarking]                                                                                            |
+| Reference   | [Vocabulary][vocabulary]                                                                                                                                                                                   |
+
+[showcase-example]: https://github.com/bitanon/openzl/blob/main/example/showcase_example.dart
+[guide-index]: https://github.com/bitanon/openzl/blob/main/guides/README.md
+[getting-started]: https://github.com/bitanon/openzl/blob/main/guides/getting-started.md
+[how-openzl-works]: https://github.com/bitanon/openzl/blob/main/guides/how-openzl-works.md
+[choosing-a-graph]: https://github.com/bitanon/openzl/blob/main/guides/choosing-a-graph.md
+[shaping-data]: https://github.com/bitanon/openzl/blob/main/guides/shaping-data.md
+[streams-and-files]: https://github.com/bitanon/openzl/blob/main/guides/streams-and-files.md
+[untrusted-frames]: https://github.com/bitanon/openzl/blob/main/guides/untrusted-frames.md
+[interop]: https://github.com/bitanon/openzl/blob/main/guides/interoperability.md
+[performance-and-platforms]: https://github.com/bitanon/openzl/blob/main/guides/performance-and-platforms.md
+[architecture]: https://github.com/bitanon/openzl/blob/main/guides/architecture.md
+[contributing]: https://github.com/bitanon/openzl/blob/main/guides/contributing.md
+[testing]: https://github.com/bitanon/openzl/blob/main/guides/testing.md
+[benchmarking]: https://github.com/bitanon/openzl/blob/main/guides/benchmarking.md
+[vocabulary]: https://github.com/bitanon/openzl/blob/main/guides/vocabulary.md
 
 ## 🍳 Usage
 
@@ -163,6 +202,70 @@ const codec = OpenZLCodec(
   maxInputSize: 64 << 20, // take at most 64 MiB of data or frame
 );
 ```
+
+### Records
+
+Fixed-size records mix unlike bytes: a timestamp, then an ID, then a
+value. The `transpose` graph regroups them so that each field's bytes sit
+together, then compresses each group automatically:
+
+```dart
+// 1000 readings of 8 bytes: a 32-bit time, a 16-bit sensor ID and a
+// 16-bit value
+final records = ByteData(8000);
+for (var i = 0; i < 1000; i++) {
+  records
+    ..setUint32(i * 8, 1767225600 + 10 * i, Endian.little)
+    ..setUint16(i * 8 + 4, i % 4, Endian.little)
+    ..setInt16(i * 8 + 6, 200 + (i * 7) % 50, Endian.little);
+}
+final input = Uint8List.sublistView(records);
+
+const readings = OpenZLCodec(graph: OpenZLGraph.transpose, recordWidth: 8);
+print(openzl.encode(input).length); // 6197, auto
+print(readings.encode(input).length); // 475, transpose
+```
+
+Any decoder reads the frame, since it records its own transforms. The
+[shaping data](https://github.com/bitanon/openzl/blob/main/guides/shaping-data.md)
+guide shows how to lay out data for even smaller frames.
+
+### Try every graph
+
+The best graph depends on the data. To compare them on yours:
+
+```dart
+for (final graph in OpenZLGraph.values) {
+  try {
+    final size = OpenZLCodec(graph: graph).encode(input).length;
+    print('${graph.name}: $size bytes');
+  } on ArgumentError catch (e) {
+    print('${graph.name}: ${e.message}'); // input shape does not fit
+  }
+}
+```
+
+On the readings above, `transpose` writes 475 bytes, `zstd` 2,595 and
+`auto` 6,197.
+
+### Frames from outside
+
+A frame from a file or the network may be corrupt or built to waste
+memory. Decode it with limits that fit your application, and catch
+`FormatException`:
+
+```dart
+const safe = OpenZLDecoder(maxOutputSize: 1 << 20, maxInputSize: 64 << 10);
+try {
+  final data = safe.convert(frame);
+} on FormatException catch (e) {
+  print('Rejected: ${e.message}'); // e.g. OpenZL output exceeds limit
+}
+```
+
+The
+[untrusted frames](https://github.com/bitanon/openzl/blob/main/guides/untrusted-frames.md)
+guide lists every error and shows how to authenticate frames.
 
 ## 🧬 Supported graphs
 
