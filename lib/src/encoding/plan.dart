@@ -28,36 +28,70 @@ final class Plan {
 
   /// The bytes of the block before [data]: the graph, the size of [data]
   /// and the private headers.
-  late final List<int> prefix = _prefix();
+  late final Uint8List prefix = _prefix();
 
-  /// The size of the block, without checksums.
-  int get size => prefix.length + data.length;
+  /// The size of the block, without checksums. Counted without writing the
+  /// [prefix], which only the chosen plan needs.
+  late final int size = _prefixSize() + data.length;
 
-  List<int> _prefix() {
+  int _prefixSize() {
     final n = nodes.length;
-    final out = [n + 1, 1];
+    // The node and stream counts, and the size of [data].
+    var size = 2 + varintSize(data.length);
     if (n > 0) {
-      out.add(0); // No custom IDs.
-      out.addAll(pack([for (final (id, _) in nodes) id], 7));
+      // Custom IDs, IDs, header flags, the two empty bitmaps and distances.
+      size += 4 + packedSize(n, 7) + packedSize(n, n.bitLength);
+    }
+    for (final (_, header) in nodes) {
+      if (header.isNotEmpty) {
+        size += varintSize(header.length - 1) + header.length;
+      }
+    }
+    return size;
+  }
+
+  Uint8List _prefix() {
+    final n = nodes.length;
+    final out = Uint8List(size - data.length)
+      ..[0] = n + 1
+      ..[1] = 1;
+    var p = 2;
+    if (n > 0) {
+      p++; // No custom IDs.
+      final ids = Uint8List(n);
       var flags = 0;
       for (var i = 0; i < n; i++) {
+        ids[i] = nodes[i].$1;
         if (nodes[i].$2.isNotEmpty) {
           flags |= 1 << i;
         }
       }
-      out.add(flags);
+      out.setAll(p, pack(ids, 7));
+      p += packedSize(n, 7);
+      out[p++] = flags;
       for (final (_, header) in nodes) {
         if (header.isNotEmpty) {
-          writeVarint(out, header.length - 1);
+          p = _putVarint(out, p, header.length - 1);
         }
       }
-      out.addAll([0, 0]); // No variable outputs or multi-input nodes.
-      out.addAll(List<int>.filled(packedSize(n, n.bitLength), 0));
+      // No variable outputs or multi-input nodes, and distances of zero.
+      p += 2 + packedSize(n, n.bitLength);
     }
-    writeVarint(out, data.length);
+    p = _putVarint(out, p, data.length);
     for (final (_, header) in nodes) {
-      out.addAll(header);
+      out.setAll(p, header);
+      p += header.length;
     }
     return out;
   }
+}
+
+// Writes [n] as a varint at [p] of [out] and returns the position after it.
+int _putVarint(Uint8List out, int p, int n) {
+  while (n >= 128) {
+    out[p++] = 128 | (n & 127);
+    n >>>= 7;
+  }
+  out[p++] = n;
+  return p;
 }

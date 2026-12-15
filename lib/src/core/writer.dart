@@ -18,6 +18,16 @@ void writeVarint(List<int> out, int n) {
   out.add(n);
 }
 
+/// The number of bytes [writeVarint] writes for [n].
+int varintSize(int n) {
+  var size = 1;
+  while (n >= 128) {
+    size++;
+    n >>>= 7;
+  }
+  return size;
+}
+
 /// Returns [n] as an unsigned varint, seven bits per byte.
 List<int> varint(int n) {
   final bytes = <int>[];

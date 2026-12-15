@@ -18,6 +18,11 @@ Field LZ, Huffman and FSE decoding, and blocks that store several streams.
   - A decoded stream between transforms may exceed the remaining output
     limit by 64 KiB: a small block may hold a table of 256 Huffman
     weights, and the C library decodes such frames.
+- ⚡ **Performance**
+  - On the x64 Dart VM (AOT), the default codec encodes 32-byte inputs
+    1.3× to 2× faster and 1 KiB inputs 9% to 16% faster: candidate graphs
+    are compared by size without being written. The encoded bytes are
+    unchanged.
 
 # 0.3.0
 
