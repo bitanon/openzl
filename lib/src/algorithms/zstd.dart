@@ -57,8 +57,8 @@ Uint8List decodeZstd(ByteReader r, int version, int limit) {
   final frame = version == 8
       ? Uint8List.sublistView(r.data, start)
       : (Uint8List(r.data.length - start + 4)
-          ..setAll(0, const [40, 181, 47, 253])
-          ..setRange(4, r.data.length - start + 4, r.data, start));
+        ..setAll(0, const [40, 181, 47, 253])
+        ..setRange(4, r.data.length - start + 4, r.data, start));
   // The decoder stops a block after the declared size, which the limit has
   // checked, and copies an output that fills less than half its buffer.
   // Strict mode reports every data error as a FormatException.

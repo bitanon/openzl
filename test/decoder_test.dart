@@ -19,27 +19,28 @@ List<int> _block(
   List<int> data, {
   int size = 16,
   int version = 28,
-}) => [
-  192 + version,
-  165,
-  177,
-  215,
-  0,
-  1,
-  size + 1,
-  2,
-  1,
-  0,
-  id,
-  if (h.isEmpty) 0 else ...[1, h.length - 1],
-  0,
-  0,
-  0,
-  data.length,
-  ...h,
-  ...data,
-  0,
-];
+}) =>
+    [
+      192 + version,
+      165,
+      177,
+      215,
+      0,
+      1,
+      size + 1,
+      2,
+      1,
+      0,
+      id,
+      if (h.isEmpty) 0 else ...[1, h.length - 1],
+      0,
+      0,
+      0,
+      data.length,
+      ...h,
+      ...data,
+      0,
+    ];
 
 // A frame of one block without checksums: [nodes] in decoder order, each
 // with its header, over [payload], declaring [size] output bytes. Versions
@@ -99,16 +100,16 @@ List<int> _varint(int n) {
 
 // A 64 KiB constant run through [deltas] 32-bit delta passes.
 Uint8List _deltaChain(int deltas, {int version = 28}) => _frame(
-  [
-    (44, _varint(65536)),
-    (10, [2]),
-    for (var i = 0; i < deltas; i++) (1, [0, 0, 0, 0]),
-    (9, []),
-  ],
-  [7],
-  65536 + 4 * deltas,
-  version: version,
-);
+      [
+        (44, _varint(65536)),
+        (10, [2]),
+        for (var i = 0; i < deltas; i++) (1, [0, 0, 0, 0]),
+        (9, []),
+      ],
+      [7],
+      65536 + 4 * deltas,
+      version: version,
+    );
 
 final class _Huge extends ListBase<int> {
   @override
@@ -253,9 +254,9 @@ void main() {
       // Blocks of one Zstandard transform writing 'A'. The C decoder
       // accepts both frames; 16 transforms fit the 64 KiB allowance.
       Uint8List blocks(int n) => fromHex(
-        'dca5b1d70001${(n + 1).toRadixString(16).padLeft(2, '0')}'
-        '${'02010016000000000701200109000041' * n}00',
-      );
+            'dca5b1d70001${(n + 1).toRadixString(16).padLeft(2, '0')}'
+            '${'02010016000000000701200109000041' * n}00',
+          );
       expect(openzl.decode(blocks(16)), fromHex('41' * 16));
       expect(
         () => openzl.decode(blocks(17)),

@@ -49,7 +49,7 @@ final class ByteReader {
   /// Reads an unsigned varint of at most 32 bits.
   int varint() {
     var value = 0;
-    for (var shift = 0; ; shift += 7) {
+    for (var shift = 0;; shift += 7) {
       final b = byte();
       if (shift == 28 && b > 15) {
         throw const FormatException('Oversized varint');

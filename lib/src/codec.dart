@@ -50,17 +50,17 @@ final class OpenZLCodec extends Codec<List<int>, List<int>> {
 
   @override
   OpenZLEncoder get encoder => OpenZLEncoder(
-    graph: graph,
-    checksum: checksum,
-    recordWidth: recordWidth,
-    maxInputSize: maxInputSize,
-  );
+        graph: graph,
+        checksum: checksum,
+        recordWidth: recordWidth,
+        maxInputSize: maxInputSize,
+      );
 
   @override
   OpenZLDecoder get decoder => OpenZLDecoder(
-    maxOutputSize: maxOutputSize,
-    maxInputSize: maxInputSize,
-  );
+        maxOutputSize: maxOutputSize,
+        maxInputSize: maxInputSize,
+      );
 
   @override
   Uint8List encode(List<int> input) => encoder.convert(input);

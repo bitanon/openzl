@@ -225,8 +225,8 @@ void main() {
       final input = utf8.encode('last slice ' * 10);
       final chunks = <List<int>>[];
       openzl.encoder.startChunkedConversion(
-          ChunkedConversionSink<List<int>>.withCallback(chunks.addAll),
-        )
+        ChunkedConversionSink<List<int>>.withCallback(chunks.addAll),
+      )
         ..add(input.sublist(0, 4))
         ..addSlice(input, 4, input.length, true)
         ..close(); // Already closed: nothing more is sent.

@@ -72,8 +72,8 @@ Plan _autoPlan(Uint8List src) {
 
 // Packs the bytes of [src] in as few bits as the largest needs.
 Plan _bitpackPlan(Uint8List src, int bits) => Plan(pack(src, bits), [
-  (TransformId.packBytes, packHeader(src.length, bits, 1)),
-]);
+      (TransformId.packBytes, packHeader(src.length, bits, 1)),
+    ]);
 
 // Groups the records of [width] bytes in [src] by byte position, then
 // stores the result with [_autoPlan].

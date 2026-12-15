@@ -23,7 +23,7 @@ import 'decoding/header.dart';
 final class OpenZLDecoder extends ByteConverter {
   /// Creates a decoder with inclusive output and input limits in bytes.
   const OpenZLDecoder({this.maxOutputSize = 256 << 20, this.maxInputSize})
-    : super(_checkLength);
+      : super(_checkLength);
 
   /// Maximum decoded size. Also bounds transform expansion within a block.
   final int maxOutputSize;

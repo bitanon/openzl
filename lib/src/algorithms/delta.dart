@@ -12,10 +12,10 @@ int zigzag(int difference, int mask) =>
 
 /// Reads the little-endian integer of [width] bytes, 1, 2 or 4, at [pos].
 int readWord(ByteData bytes, int pos, int width) => switch (width) {
-  1 => bytes.getUint8(pos),
-  2 => bytes.getUint16(pos, Endian.little),
-  _ => bytes.getUint32(pos, Endian.little),
-};
+      1 => bytes.getUint8(pos),
+      2 => bytes.getUint16(pos, Endian.little),
+      _ => bytes.getUint32(pos, Endian.little),
+    };
 
 /// Writes the low [width] bytes of [x] at [pos], little-endian.
 void writeWord(ByteData bytes, int pos, int width, int x) {

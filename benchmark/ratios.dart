@@ -19,9 +19,9 @@ final Codecs algorithms = {
 
 /// Complete frame lengths, including headers and any checksums.
 Map<String, List<int>> frameSizes(List<Uint8List> inputs) => {
-  for (final MapEntry(:key, :value) in algorithms.entries)
-    key: [for (final data in inputs) checkedFrame(key, value, data).length],
-};
+      for (final MapEntry(:key, :value) in algorithms.entries)
+        key: [for (final data in inputs) checkedFrame(key, value, data).length],
+    };
 
 /// Keep enough precision to show even a small expansion on random bytes.
 String ratio(int original, int encoded) {
@@ -43,9 +43,9 @@ String ratioTable(Map<String, List<int>> lengths, int original) {
     for (var i = 0; i < row.length; i++) {
       final factor = ratio(original, row[i]);
       final bytes = row[i].toString().replaceAllMapped(
-        RegExp(r'\d(?=(\d{3})+$)'),
-        (m) => '${m[0]},',
-      );
+            RegExp(r'\d(?=(\d{3})+$)'),
+            (m) => '${m[0]},',
+          );
       final label = row[i] == best[i] ? '**$factor**' : factor;
       out.write(' $label · $bytes B |');
     }

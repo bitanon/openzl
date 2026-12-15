@@ -47,9 +47,10 @@ Future<void> codecApi() async {
     true,
   );
   final restored = <List<int>>[];
-  openzl.decoder.startChunkedConversion(
-      ChunkedConversionSink<List<int>>.withCallback(restored.addAll),
-    )
+  final decoding = openzl.decoder.startChunkedConversion(
+    ChunkedConversionSink<List<int>>.withCallback(restored.addAll),
+  );
+  decoding
     ..add(encoded.sublist(0, 5))
     ..add(encoded.sublist(5))
     ..close();

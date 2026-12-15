@@ -100,12 +100,11 @@ Future<Comparison> measure(
     suites: {
       for (final MapEntry(:key, :value) in inputs.entries)
         key: (column) => [
-          for (final entry
-              in key == sizes.keys.last
+              for (final entry in key == sizes.keys.last
                   ? codecs.entries
                   : codecs.entries.take(1))
-            _row(entry.key, entry.value, value[column], encode),
-        ],
+                _row(entry.key, entry.value, value[column], encode),
+            ],
     },
     // Encoded formats differ by design. Setup checks the original bytes
     // for both directions. --verify also compares decoders with each other.
@@ -116,7 +115,7 @@ Future<Comparison> measure(
 }
 
 Future<void> main(List<String> args) => microbench(args, () async {
-  final inputs = corpus();
-  await measure(graphs, inputs, encode: true);
-  await measure(graphs, inputs, encode: false);
-});
+      final inputs = corpus();
+      await measure(graphs, inputs, encode: true);
+      await measure(graphs, inputs, encode: false);
+    });

@@ -91,16 +91,18 @@ enum _Kind { serial, numeric, structure }
 
 // The kind of stream the decoder of transform [id] reads.
 _Kind _inputKind(int id) => switch (id) {
-  TransformId.zigzag ||
-  TransformId.delta ||
-  TransformId.toNum ||
-  TransformId.structToNum => _Kind.numeric,
-  TransformId.constantFixed ||
-  TransformId.toStruct ||
-  TransformId.numToStruct ||
-  TransformId.transpose => _Kind.structure,
-  _ => _Kind.serial,
-};
+      TransformId.zigzag ||
+      TransformId.delta ||
+      TransformId.toNum ||
+      TransformId.structToNum =>
+        _Kind.numeric,
+      TransformId.constantFixed ||
+      TransformId.toStruct ||
+      TransformId.numToStruct ||
+      TransformId.transpose =>
+        _Kind.structure,
+      _ => _Kind.serial,
+    };
 
 // Transforms that take no private header.
 const _headerless = {
