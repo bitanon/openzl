@@ -30,8 +30,8 @@ The decoder reads versions 8 to 28, when the frame has:
   streams, each stored or restored by the transforms below;
 - only these standard transforms: constant, bit packing, delta and ZigZag
   up to 64 bits, range packing, divide-by, sparse numbers, sentinel,
-  transpose, transpose split, n-way split, the little-endian numeric and
-  struct conversions, LZ4, Zstandard, LZ with muxed lengths, Field LZ, the
+  transpose, transpose split, split by struct, n-way split, the numeric
+  and struct conversions in either byte order, LZ4, Zstandard, LZ with muxed lengths, Field LZ, the
   quantization of offsets and lengths, tokenization, flatpack,
   partitioning, PIVCO Huffman, and Huffman and FSE: standard transforms 15
   to 17 up to version 14, and the transforms that replaced them from
@@ -45,8 +45,9 @@ In C terms, frames made with `ZL_GRAPH_STORE`, `ZL_GRAPH_CONSTANT`,
 `ZL_GRAPH_PARTITION_BITPACK` on 16 or 32-bit integers, pipelines of
 `ZL_NODE_INTERPRET_AS_LE32`, `ZL_NODE_DELTA_INT` and `ZL_NODE_ZIGZAG`
 ending in bit packing or a constant, `ZL_NODE_TRANSPOSE_SPLIT`,
-`ZL_NODE_QUANTIZE_OFFSETS` and `ZL_NODE_QUANTIZE_LENGTHS`, tokenize and
-split graphs, and `ZL_NODE_FIELD_LZ` on records of 2, 4 or 8 bytes with
+`ZL_NODE_QUANTIZE_OFFSETS` and `ZL_NODE_QUANTIZE_LENGTHS`, tokenize, split
+and split-by-struct graphs, the big-endian conversions such as
+`ZL_Node_convertSerialToNumBE`, and `ZL_NODE_FIELD_LZ` on records of 2, 4 or 8 bytes with
 its outputs passed through any of these decode here. These are the graphs
 of the reference frames in the tests. Inputs of 100,000 elements or more,
 which the Huffman and FSE graphs code in chunks, decode too.
@@ -80,7 +81,7 @@ decoder rejects every offset of 0.
 Expected bytes always come from the C library, never from this package's
 own output:
 
-- **Reference frames.** 84 frames written by the C library, in 14 format
+- **Reference frames.** 92 frames written by the C library, in 14 format
   versions from 8 to 28, with and without checksums, are fixtures in the
   tests. Each decodes to its original bytes, and the encoder reproduces 7
   of them byte for byte.

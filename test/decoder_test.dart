@@ -428,6 +428,23 @@ Uint8List _sentinel(
       version: version,
     );
 
+// Split by struct of [size] bytes: the [fields], stored, of records of
+// [widths] bytes. The decoder takes its inputs in reverse order.
+Uint8List _struct(
+  List<List<int>> fields,
+  List<int> widths,
+  int size, {
+  List<int> header = const [],
+}) =>
+    _graph(
+      [
+        for (final width in widths.reversed) (6, [width], fields.length - 1, 0),
+        (41, header, 0, fields.length),
+      ],
+      fields.reversed.toList(),
+      size,
+    );
+
 // [value], below 2^53, as a little-endian integer of 8 bytes.
 List<int> _le64(int value) => [
       for (var i = 0; i < 8; i++, value ~/= 256) value % 256,
@@ -1084,6 +1101,103 @@ void main() {
         _sentinel(List.filled(9000, 1), 1, [], 8, [], 8),
         'OpenZL output exceeds limit',
       ),
+      // Split by struct: one stream of records per field, as many records
+      // in each.
+      (
+        _struct([
+          [1, 2],
+          [3, 4]
+        ], [
+          1,
+          2
+        ], 4),
+        'Invalid split streams'
+      ),
+      (
+        _graph([
+          (10, [0], 1, 0),
+          (6, [1], 1, 0),
+          (41, [], 0, 2)
+        ], [
+          [1],
+          [2],
+        ], 2),
+        'Invalid transform input',
+      ),
+      (
+        _graph([
+          (41, [], 0, 1)
+        ], [
+          [1],
+        ], 1),
+        'Invalid transform input',
+      ),
+      (_graph([(41, [], 0, 0)], [], 0), 'Invalid transform input'),
+      (
+        _struct(
+            [
+              [1],
+              [2]
+            ],
+            [1, 1],
+            2,
+            header: [0]),
+        'Unexpected transform header',
+      ),
+      (
+        _struct([List.filled(40000, 0), List.filled(40000, 0)], [1, 1], 3),
+        'OpenZL output exceeds limit',
+      ),
+      (
+        fromHex(openzlVectors.firstWhere((v) => v.$1 == 35 && v.$2 == 9).$5)
+          ..[0] = 0xc8,
+        'OpenZL transform 41 requires version 9',
+      ),
+      // Big-endian integers, from version 21.
+      (
+        _frame([
+          (10, [1]),
+          (14, [])
+        ], [
+          1,
+          2
+        ], 2, version: 20),
+        'Big-endian integers require version 21',
+      ),
+      (
+        _frame([
+          (10, [1]),
+          (13, []),
+          (5, [])
+        ], [
+          1,
+          2
+        ], 2, version: 20),
+        'Big-endian integers require version 21',
+      ),
+      (_frame([(14, [])], [1], 1), 'Invalid transform input'),
+      (
+        _frame([
+          (10, [1]),
+          (14, [0])
+        ], [
+          1,
+          2
+        ], 2),
+        'Unexpected transform header',
+      ),
+      (
+        _frame([
+          (10, [1]),
+          (14, [])
+        ], [
+          1,
+          2,
+          3,
+          4
+        ], 2),
+        'OpenZL output exceeds limit',
+      ),
       // Muxed lengths: a header byte of split point and bias, two outputs,
       // and every long length used.
       (_mux([97], [1], [0], [], 1, header: []), 'Invalid muxed lengths header'),
@@ -1605,6 +1719,54 @@ void main() {
       text('ababab'),
     );
   });
+  test('split by struct decodes', () {
+    expect(
+      openzl.decode(_struct([
+        [3, 4, 5, 6],
+        [1, 2]
+      ], [
+        2,
+        1
+      ], 6)),
+      [3, 4, 1, 5, 6, 2],
+    );
+    expect(
+      openzl.decode(_struct([
+        [1, 2],
+        [3, 4, 5, 6]
+      ], [
+        1,
+        2
+      ], 6)),
+      [1, 3, 4, 2, 5, 6],
+    );
+  });
+
+  test('big-endian integers decode', () {
+    const bytes = [1, 2, 3, 4, 5, 6, 7, 8];
+    for (final (log, out) in const [
+      (0, bytes),
+      (1, [2, 1, 4, 3, 6, 5, 8, 7]),
+      (2, [4, 3, 2, 1, 8, 7, 6, 5]),
+      (3, [8, 7, 6, 5, 4, 3, 2, 1]),
+    ]) {
+      expect(
+          openzl.decode(_frame([
+            (10, [log]),
+            (14, [])
+          ], bytes, 8)),
+          out);
+      expect(
+        openzl.decode(_frame([
+          (10, [log]),
+          (13, []),
+          (5, [])
+        ], bytes, 8)),
+        out,
+      );
+    }
+  });
+
   test('sentinel values decode', () {
     // The largest value is the default sentinel.
     expect(

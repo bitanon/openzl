@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import '../algorithms/constant.dart';
 import '../algorithms/delta.dart';
 import '../algorithms/divide_by.dart';
+import '../algorithms/endian.dart';
 import '../algorithms/field_lz.dart';
 import '../algorithms/fse.dart';
 import '../algorithms/huffman.dart';
@@ -159,6 +160,30 @@ int restoreSegmentWidth(Uint8List header) {
 Uint8List restoreSplit(List<Uint8List> columns, int limit) {
   checkOutputSize(columns[0].length * columns.length, limit);
   return joinColumns(columns);
+}
+
+/// Undoes a split of records into [fields], streams of values of [widths]
+/// bytes each, one value per record.
+Uint8List restoreFields(List<Uint8List> fields, List<int> widths, int limit) {
+  final count = fields[0].length ~/ widths[0];
+  var size = 0;
+  for (var f = 0; f < fields.length; f++) {
+    if (fields[f].length != count * widths[f]) {
+      throw const FormatException('Invalid split streams');
+    }
+    size += widths[f];
+  }
+  checkOutputSize(count * size, limit);
+  return joinFields(fields, widths, count, size);
+}
+
+/// Undoes a conversion to big-endian integers of [width] bytes.
+Uint8List restoreBigEndian(Uint8List data, int width, int limit) {
+  if (width == 1) {
+    return data;
+  }
+  checkOutputSize(data.length, limit);
+  return swapBytes(data, width);
 }
 
 /// Throws [FormatException] if a frame of [version] cannot hold FSE or

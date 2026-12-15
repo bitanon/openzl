@@ -92,6 +92,17 @@ void _restore(
     case TransformId.toNum || TransformId.toStruct:
       kind = Kind.serial;
       width = 1;
+    case TransformId.toNumBigEndian || TransformId.structToNumBigEndian:
+      if (version < 21) {
+        throw const FormatException('Big-endian integers require version 21');
+      }
+      data = restoreBigEndian(data, width, limit);
+      if (id == TransformId.toNumBigEndian) {
+        kind = Kind.serial;
+        width = 1;
+      } else {
+        kind = Kind.structure;
+      }
     case TransformId.fseCounts:
       checkEntropyVersion(version);
       data = restoreFseCounts(data);
@@ -105,6 +116,10 @@ void _restore(
     // Records of one byte, split into one stream.
     case TransformId.transposeSplit:
       kind = Kind.structure;
+    // Records of one field.
+    case TransformId.splitByStruct:
+      kind = Kind.serial;
+      width = 1;
     case TransformId.numToStruct:
       kind = Kind.numeric;
     case TransformId.structToNum:
@@ -161,10 +176,13 @@ Kind _inputKind(int id) => switch (id) {
       TransformId.divideBy ||
       TransformId.toNum ||
       TransformId.structToNum ||
+      TransformId.toNumBigEndian ||
+      TransformId.structToNumBigEndian ||
       TransformId.splitNNumeric =>
         Kind.numeric,
       TransformId.constantFixed ||
       TransformId.splitNStruct ||
+      TransformId.splitByStruct ||
       TransformId.toStruct ||
       TransformId.numToStruct ||
       TransformId.transpose =>
@@ -183,6 +201,9 @@ const _headerless = {
   TransformId.splitNNumeric,
   TransformId.toNum,
   TransformId.structToNum,
+  TransformId.toNumBigEndian,
+  TransformId.structToNumBigEndian,
+  TransformId.splitByStruct,
   TransformId.numToStruct,
   TransformId.zigzag,
   TransformId.zstd,

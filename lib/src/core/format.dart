@@ -49,6 +49,12 @@ abstract final class TransformId {
   /// Converts integers to serial bytes; its header is log2 of the width.
   static const fromNum = 10;
 
+  /// Converts fixed-width records to big-endian integers, from version 21.
+  static const structToNumBigEndian = 13;
+
+  /// Converts serial bytes to big-endian integers, from version 21.
+  static const toNumBigEndian = 14;
+
   /// Codes serial bytes with FSE, up to version 14; its header, if any, is
   /// the number of interleaved states.
   static const legacyFse = 15;
@@ -123,6 +129,10 @@ abstract final class TransformId {
   /// Cuts bytes into segments, one stream each: the streams are variable
   /// inputs.
   static const splitN = 40;
+
+  /// Splits records into one stream per field, from version 9: the streams
+  /// are variable inputs, one per field, of records as wide as the field.
+  static const splitByStruct = 41;
 
   /// Stores a run of one byte once; its header is the count.
   static const constant = 44;

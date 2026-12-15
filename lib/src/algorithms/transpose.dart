@@ -35,3 +35,26 @@ Uint8List joinColumns(List<Uint8List> columns) {
   }
   return out;
 }
+
+/// Joins [fields], streams of [count] values of [widths] bytes each, into
+/// records of [size] bytes that hold one value of every field in turn.
+Uint8List joinFields(
+  List<Uint8List> fields,
+  List<int> widths,
+  int count,
+  int size,
+) {
+  final out = Uint8List(count * size);
+  var offset = 0;
+  for (var f = 0; f < fields.length; f++) {
+    final bytes = fields[f], width = widths[f];
+    for (var b = 0; b < width; b++) {
+      for (var i = b, p = offset + b; i < bytes.length; i += width) {
+        out[p] = bytes[i];
+        p += size;
+      }
+    }
+    offset += width;
+  }
+  return out;
+}

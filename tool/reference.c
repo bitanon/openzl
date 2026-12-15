@@ -5,8 +5,10 @@
 #include "openzl/zl_compress.h"
 #include "openzl/zl_compressor.h"
 #include "openzl/zl_decompress.h"
+#include "openzl/codecs/zl_conversion.h"
 #include "openzl/codecs/zl_lz.h"
 #include "openzl/codecs/zl_partition.h"
+#include "openzl/codecs/zl_split_by_struct.h"
 
 static int graph, version, flags;
 
@@ -132,6 +134,24 @@ static ZL_GraphID build(ZL_Compressor* c) {
                                 : ZL_NODE_INTERPRET_AS_LE32,
                     ZL_GRAPH_PARTITION_BITPACK);
         case 34: return ZL_GRAPH_LZ;
+        case 35: case 36: {
+            // Records of 4 bytes split by fields of 1, 2 and 1 bytes, or
+            // one field of 4.
+            static const size_t three[] = { 1, 2, 1 }, one[] = { 4 };
+            ZL_GraphID const stores[] = { ZL_GRAPH_STORE, ZL_GRAPH_STORE,
+                    ZL_GRAPH_STORE };
+            return graph == 35
+                    ? ZL_Compressor_registerSplitByStructGraph(c, three, stores, 3)
+                    : ZL_Compressor_registerSplitByStructGraph(c, one, stores, 1);
+        }
+        case 37: case 38: case 39:
+            // Big-endian 16, 32 or 64-bit integers.
+            return ZL_Compressor_registerStaticGraph_fromNode1o(c,
+                    ZL_Node_convertSerialToNumBE(16 << (graph - 37)),
+                    ZL_GRAPH_STORE);
+        case 40: return records(c, 4,
+                ZL_Compressor_registerStaticGraph_fromNode1o(c,
+                        ZL_NODE_CONVERT_STRUCT_TO_NUM_BE, ZL_GRAPH_STORE));
         default: return ZL_GRAPH_COMPRESS_GENERIC;
     }
 }

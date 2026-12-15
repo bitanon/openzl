@@ -169,6 +169,21 @@ Data restoreJoin(
   if (header.isNotEmpty) {
     throw const FormatException('Unexpected transform header');
   }
+  if (id == TransformId.splitByStruct) {
+    // One stream of records per field.
+    for (final stream in inputs) {
+      if (stream.kind != Kind.structure) {
+        throw const FormatException('Invalid transform input');
+      }
+    }
+    data = restoreFields(
+      [for (final stream in inputs) stream.bytes],
+      [for (final stream in inputs) stream.width],
+      limit,
+    );
+    budget.charge(data.length);
+    return Data(data);
+  }
   final first = inputs[0], second = inputs[1];
   if (id == TransformId.flatpack) {
     if (first.kind != Kind.serial || second.kind != Kind.serial) {
