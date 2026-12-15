@@ -14,6 +14,9 @@ Field LZ, Huffman and FSE decoding, and blocks that store several streams.
     and 37) and n-way splits (40, 47 and 48). Frames of Meta's
     `ZL_GRAPH_HUFFMAN` and `ZL_GRAPH_FSE` decode, inputs of 100,000
     elements or more included.
+  - The decoder reads the Huffman and FSE of versions 8 to 14 (standard
+    transforms 15 to 17), so frames of these graphs and of Field LZ decode
+    at every version the decoder reads.
 - 🔧 **Improvements**
   - A decoded stream between transforms may exceed the remaining output
     limit by 64 KiB: a small block may hold a table of 256 Huffman

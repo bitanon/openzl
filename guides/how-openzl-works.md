@@ -85,10 +85,8 @@ openzl writes and reads a subset of the OpenZL format: one input per frame,
 a linear chain of transforms per block (the decoder also reads graphs that
 join streams, such as Field LZ's), and the standard transforms listed in the
 [README](../README.md#-compatibility-and-limits). Meta's C library can do
-more: other branching graphs, the entropy coders of versions before 15,
-custom transforms, trained dictionaries, and several or typed inputs per
-frame. Frames that
-use those features raise `FormatException` here. [Interoperability](interoperability.md)
+more: other branching graphs, custom transforms, trained dictionaries, and
+several or typed inputs per frame. Frames that use those features raise `FormatException` here. [Interoperability](interoperability.md)
 has the details.
 
 [All guides](README.md) · Next: [Choosing a graph](choosing-a-graph.md)

@@ -9,8 +9,20 @@ import 'bits.dart';
 /// [data]. Returns one count per symbol, at most 256; -1 marks a symbol
 /// of probability below one.
 List<int> readFseCounts(Uint8List data) {
+  final (counts, _, length) = readFseHeader(data);
+  if (length != data.length) {
+    throw const FormatException('Invalid FSE counts');
+  }
+  return counts;
+}
+
+/// Reads FSE normalized counts from the start of [data], as
+/// [readFseCounts] does. Returns the counts, the log of the table size and
+/// the number of bytes read.
+(List<int>, int, int) readFseHeader(Uint8List data) {
   var pos = 0;
   var bits = _forward(data, pos, 4) + 5;
+  final log = bits;
   pos += 4;
   if (bits > 15) {
     throw const FormatException('Invalid FSE counts');
@@ -60,10 +72,11 @@ List<int> readFseCounts(Uint8List data) {
       break;
     }
   }
-  if (remaining != 1 || (pos + 7) >>> 3 != data.length) {
+  final length = (pos + 7) >>> 3;
+  if (remaining != 1 || length > data.length) {
     throw const FormatException('Invalid FSE counts');
   }
-  return counts;
+  return (counts, log, length);
 }
 
 // The [count] bits, at most 16, at bit [pos] of [data], low bits first;
@@ -79,14 +92,40 @@ int _forward(Uint8List data, int pos, int count) {
 /// Decodes [size] bytes FSE coded in [bits] with [states] interleaved
 /// states, 2 or 4, and the normalized [counts], 16-bit little-endian.
 Uint8List decodeFse(Uint8List counts, Uint8List bits, int states, int size) {
-  final table = _FseTable(counts);
+  final n = counts.length ~/ 2;
+  if (n > 256) {
+    throw const FormatException('Invalid FSE counts');
+  }
+  final norm = [
+    for (var s = 0; s < n; s++)
+      ((counts[2 * s] | counts[2 * s + 1] << 8) ^ 0x8000) - 0x8000,
+  ];
+  final out = _decode(_FseTable(norm), bits, states, size);
+  if (out.length != size) {
+    throw const FormatException('Invalid FSE bitstream');
+  }
+  return out;
+}
+
+/// Decodes the bytes FSE coded in [bits] with [states] interleaved states
+/// and the normalized [counts] of [readFseHeader], as many as the stream
+/// holds, at most [capacity].
+Uint8List decodeFseUpTo(
+  List<int> counts,
+  Uint8List bits,
+  int states,
+  int capacity,
+) =>
+    _decode(_FseTable(counts), bits, states, capacity);
+
+Uint8List _decode(_FseTable table, Uint8List bits, int states, int capacity) {
   final log = table.log, symbols = table.symbols;
   final nbBits = table.bits, next = table.next;
   final r = BackwardBits(bits, 0, bits.length);
   final state = [for (var i = 0; i < states; i++) r.read(log)];
-  final out = Uint8List(size);
+  final out = Uint8List(capacity);
   var op = 0, i = 0;
-  while (r.left > 0 && op < size) {
+  while (r.left > 0 && op < capacity) {
     final k = i++ % states, u = state[k];
     out[op++] = symbols[u];
     state[k] = next[u] + r.read(nbBits[u]);
@@ -96,7 +135,7 @@ Uint8List decodeFse(Uint8List counts, Uint8List bits, int states, int size) {
   }
   // Every bit is read: states advance while they need no more bits, then
   // the other states give their last symbol.
-  while (op < size) {
+  while (op < capacity) {
     final k = i++ % states, u = state[k];
     out[op++] = symbols[u];
     state[k] = next[u];
@@ -104,33 +143,27 @@ Uint8List decodeFse(Uint8List counts, Uint8List bits, int states, int size) {
       break;
     }
   }
-  if (size - op != states - 1) {
+  if (capacity - op < states - 1) {
     throw const FormatException('Invalid FSE bitstream');
   }
-  while (op < size) {
+  for (var j = 1; j < states; j++) {
     out[op++] = symbols[state[i++ % states]];
   }
-  return out;
+  return op == capacity ? out : Uint8List.sublistView(out, 0, op);
 }
 
 // The FSE decoding table of normalized counts.
 final class _FseTable {
-  _FseTable(Uint8List counts) {
-    final n = counts.length ~/ 2;
+  _FseTable(List<int> norm) {
+    final n = norm.length;
     if (n < 2 || n > 256) {
       throw const FormatException('Invalid FSE counts');
     }
-    final norm = List<int>.filled(n, 0);
     var sum = 0;
-    for (var s = 0; s < n; s++) {
-      var v = counts[2 * s] | counts[2 * s + 1] << 8;
-      if (v >= 0x8000) {
-        v -= 0x10000;
-      }
+    for (final v in norm) {
       if (v < -1) {
         throw const FormatException('Invalid FSE counts');
       }
-      norm[s] = v;
       sum += v < 0 ? 1 : v;
     }
     log = sum.bitLength - 1;

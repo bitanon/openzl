@@ -130,6 +130,13 @@ void _restore(
       data = restoreDelta(data, h, width, version, limit);
     case TransformId.zigzag:
       data = restoreZigzag(data, width, limit);
+    case TransformId.legacyFse ||
+          TransformId.legacyHuffman ||
+          TransformId.legacyHuffmanStruct:
+      (data, width) = restoreLegacyEntropy(data, h, id, version, limit, budget);
+      if (id == TransformId.legacyHuffmanStruct) {
+        kind = Kind.structure;
+      }
     default:
       throw FormatException('Unsupported OpenZL transform $id');
   }

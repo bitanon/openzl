@@ -31,8 +31,9 @@ The decoder reads versions 8 to 28, when the frame has:
 - only these standard transforms: constant, bit packing, delta up to 32
   bits, ZigZag, transpose, transpose split, n-way split, the little-endian
   numeric and struct conversions, LZ4, Zstandard, Field LZ, the
-  quantization of offsets and lengths, tokenization, flatpack, and from
-  version 15 Huffman and FSE.
+  quantization of offsets and lengths, tokenization, flatpack, and Huffman
+  and FSE: standard transforms 15 to 17 up to version 14, and the
+  transforms that replaced them from version 15.
 
 In C terms, frames made with `ZL_GRAPH_STORE`, `ZL_GRAPH_CONSTANT`,
 `ZL_GRAPH_BITPACK`, `ZL_GRAPH_LZ4`, `ZL_GRAPH_ZSTD`, `ZL_GRAPH_HUFFMAN`,
@@ -51,9 +52,6 @@ Frames that use any of these raise `FormatException: Unsupported ...` or a
 similar message:
 
 - other transforms that split a stream into several, such as dispatch;
-- the Huffman and FSE transforms of versions 8 to 14 (standard transforms
-  15 to 17), which Meta's Huffman, FSE and Field LZ graphs write at those
-  versions;
 - custom transforms and trained dictionaries;
 - several inputs, or typed inputs, in one frame;
 - frames without a stated content size.
@@ -68,7 +66,7 @@ frames must be read by Dart.
 Expected bytes always come from the C library, never from this package's
 own output:
 
-- **Reference frames.** 58 frames written by the C library, in 14 format
+- **Reference frames.** 68 frames written by the C library, in 14 format
   versions from 8 to 28, with and without checksums, are fixtures in the
   tests. Each decodes to its original bytes, and the encoder reproduces 7
   of them byte for byte.

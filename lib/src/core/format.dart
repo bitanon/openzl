@@ -49,6 +49,18 @@ abstract final class TransformId {
   /// Converts integers to serial bytes; its header is log2 of the width.
   static const fromNum = 10;
 
+  /// Codes serial bytes with FSE, up to version 14; its header, if any, is
+  /// the number of interleaved states.
+  static const legacyFse = 15;
+
+  /// Codes serial bytes with Huffman, up to version 14; a header is
+  /// ignored, as the C decoder does.
+  static const legacyHuffman = 16;
+
+  /// Codes fixed-width records with Huffman, up to version 14; its header
+  /// says whether they were transposed, then gives their width.
+  static const legacyHuffmanStruct = 17;
+
   /// Compresses serial bytes with Zstandard.
   static const zstd = 22;
 

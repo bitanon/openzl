@@ -44,7 +44,9 @@ List<int> _block(
 
 // A frame of one block without checksums: [nodes] in decoder order, each
 // with its header, over [payload], declaring [size] output bytes. Versions
-// 16 to 20 have the legacy layout, and node IDs take 7 bits from 24.
+// before 21 have the legacy layout, without the bitmap of nodes with several
+// outputs before 16 and the number of inputs before 14. Node IDs take 7
+// bits from 24.
 Uint8List _frame(
   List<(int, List<int>)> nodes,
   List<int> payload,
@@ -72,7 +74,14 @@ Uint8List _frame(
     165,
     177,
     215,
-    if (modern) ...[0, 1, ..._varint(size + 1)] else ...[0, ..._le32(size)],
+    if (modern) ...[
+      0,
+      1,
+      ..._varint(size + 1)
+    ] else ...[
+      if (version >= 14) 0,
+      ..._le32(size)
+    ],
     ..._varint(modern ? n + 1 : n),
     1,
     if (!modern) 0, // Block flags.
@@ -80,7 +89,10 @@ Uint8List _frame(
     ...ids,
     ...flags,
     ...lengths,
-    ...List.filled(2 * bytes + (n * n.bitLength + 7) ~/ 8, 0),
+    ...List.filled(
+      (version >= 16 ? 2 : 1) * bytes + (n * n.bitLength + 7) ~/ 8,
+      0,
+    ),
     ..._varint(payload.length),
     for (final (_, header) in nodes) ...header,
     ...payload,
@@ -242,6 +254,26 @@ Uint8List _tokens(
 // Transform [id] of two stored streams, the second its first input.
 Uint8List _join(int id, List<int> second, List<int> first, int size) =>
     _graph([(id, [], 0, 0)], [second, first], size);
+
+// A frame of [size] bytes in the entropy format of versions before 15:
+// [stream], decoded by transform [id] with [header]. The elements of
+// transform 17 are then turned into bytes.
+Uint8List _old(
+  int id,
+  List<int> stream,
+  int size, {
+  List<int> header = const [],
+  int version = 14,
+}) =>
+    _frame(
+      [(id, header), if (id == 17) (5, [])],
+      stream,
+      size,
+      version: version,
+    );
+
+// The header of transform 17 for 16-bit elements, not transposed.
+const _wide = [0, 2];
 
 List<int> _le32(int n) => [for (var i = 0; i < 32; i += 8) (n >>> i) & 255];
 
@@ -595,6 +627,82 @@ void main() {
         fromHex('dca5b1d70001190501009c41200105010200000000028103000000aa0200'),
         'Unsupported numeric transform width or header',
       ),
+      // The entropy format of versions before 15. Huffman and FSE blocks
+      // start with 16 bits: the type, then 5 bits of the decoded size and 4
+      // of the coded size from bit 7. A byte starts the other blocks.
+      (_old(16, [0x06], 1), 'Invalid entropy stream'),
+      (_old(16, [0x0a, 97, 0], 1), 'Invalid entropy stream'),
+      (_old(16, [0x2d], 5), 'Invalid entropy stream'),
+      (_old(16, [0x0d, 0x02, 0], 1), 'Invalid entropy stream'),
+      (
+        _old(16, [...List.filled(65, 0x0d), 0x0a, 97], 1),
+        'Invalid entropy stream',
+      ),
+      (_old(16, [0x44, 1, 0], 1), 'Invalid element width'),
+      (
+        _old(16, [0x82, ..._varint(12500), 0], 10),
+        'OpenZL output exceeds limit',
+      ),
+      (_old(16, [0x20, 0x11, 97], 2), 'Unsupported Huffman format'),
+      (_old(16, [0, 0], 1), 'Invalid Huffman streams'),
+      (_old(16, [0x80, 0x20, 1, 2], 1), 'Invalid Huffman streams'),
+      (_old(16, [0, 0x24, 0x80, 0x10], 8), 'Invalid Huffman streams'),
+      (_old(16, [0, 0x24, 0x82, 0x11], 8), 'Invalid Huffman weights'),
+      (_old(16, [0, 0x24, 0x80, 0xd0], 8), 'Invalid Huffman weights'),
+      (_old(16, [0, 0x24, 0x80, 0x00], 8), 'Invalid Huffman weights'),
+      (_old(16, [0, 0x24, 0x81, 0x31], 8), 'Invalid Huffman weights'),
+      (_old(16, [0, 0x24, 0x80, 0x20], 8), 'Invalid Huffman weights'),
+      (_old(16, [0, 0x24, 0x81, 0xcc], 8), 'Invalid Huffman weights'),
+      (_old(16, [0, 0x24, 0x05, 1], 8), 'Invalid Huffman weights'),
+      // 16-bit Huffman: constant, stored, or a table log, the largest
+      // symbol and the weights, as a block of bytes.
+      (_old(17, [0x80, 0x10, 3], 2, header: _wide), 'Invalid Huffman streams'),
+      (
+        _old(17, [0x80, 0x60, 1, 2, 0, 0, 0, 0], 2, header: _wide),
+        'Invalid Huffman streams',
+      ),
+      (
+        _old(17, [0x80, 0x50, 1, 1, 0, 0, 0], 2, header: _wide),
+        'Invalid Huffman streams',
+      ),
+      (
+        _old(17, [0x80, 0x40, 0, 0, 1, 0], 2, header: _wide),
+        'Invalid Huffman weights',
+      ),
+      (
+        _old(17, [0x80, 0x40, 0, 21, 1, 0], 2, header: _wide),
+        'Invalid Huffman weights',
+      ),
+      (
+        _old(17, [0x80, 0x60, 0, 1, 1, 0, 0x0a, 1], 2, header: _wide),
+        'Invalid Huffman weights',
+      ),
+      (
+        _old(17, [0x80, 0x60, 0, 2, 1, 0, 0x12, 1], 2, header: _wide),
+        'Invalid Huffman weights',
+      ),
+      // FSE: counts 16 and 16 over 32 states, and two states of 5 bits.
+      (_old(15, [0x0a, 0], 1, header: [3]), 'Invalid entropy header'),
+      (_old(15, [0x0a, 0], 1, header: [2, 2]), 'Invalid entropy header'),
+      (_old(15, [0x81, 0x41, 0x10, 0x3f, 0, 4], 3), 'Invalid FSE bitstream'),
+      (
+        _old(17, [0x01, 0x41, 0x10, 0x3f, 0, 4], 4, header: _wide),
+        'Invalid element width',
+      ),
+      // Transform 17: whether the elements were transposed, and their width.
+      (_old(17, [0x0a, 0], 1, header: [0]), 'Invalid entropy header'),
+      (_old(17, [0x0a, 0], 1, header: [0, 0]), 'Invalid entropy header'),
+      (_old(17, [0x0a, 0, 0], 2, header: [0, 2, 0]), 'Invalid entropy header'),
+      (_old(17, [0x0a, 0, 0, 0], 3, header: [0, 3]), 'Invalid element width'),
+      (
+        _old(17, [0x0a, 0, 0, 0], 3, header: [0, 3], version: 10),
+        'Invalid element width',
+      ),
+      (_old(17, [0x1b, 1, 2, 3], 3, header: [1, 2]), 'Invalid element width'),
+      (
+        _old(16, [0x0a, 97], 1, version: 15),
+        'Unsupported OpenZL transform 16',
+      ),
     ];
     for (final (i, (data, message)) in cases.indexed) {
       test('$i $message', () {
@@ -804,6 +912,27 @@ void main() {
     );
     expect(openzl.decode(_join(29, [10], [97, 98], 3)), [97, 98, 97]);
     expect(openzl.decode(_join(29, [], [97, 98], 0)), isEmpty);
+  });
+  test('the entropy format of versions before 15 decodes', () {
+    expect(openzl.decode(_old(16, [], 0)), isEmpty);
+    // Huffman blocks as long as their output are stored, of 1 byte constant.
+    final abc = _old(16, [0x80, 0x31, 97, 98, 99], 3);
+    expect(openzl.decode(abc), 'abc'.codeUnits);
+    expect(openzl.decode(_old(16, [0x80, 0x12, 97], 5)), 'aaaaa'.codeUnits);
+    // The C decoder ignores a header of transform 16.
+    expect(openzl.decode(_old(16, [0x0a, 97], 1, header: [0])), [97]);
+    final fse = _old(15, [0x01, 0x41, 0x10, 0x3f, 0, 4], 2);
+    expect(openzl.decode(fse), [0, 0]);
+    final wide = _old(17, [0, 0x61, 1, 2, 4, 3, 2, 1], 4, header: _wide);
+    expect(openzl.decode(wide), [4, 3, 2, 1]);
+    // A block of 16 constant blocks, the count continued in a varint.
+    final blocks = [
+      for (var i = 0; i < 16; i++) ...[0x0a, 97 + i]
+    ];
+    expect(
+      openzl.decode(_old(16, [0x85, 1, ...blocks], 16)),
+      'abcdefghijklmnop'.codeUnits,
+    );
   });
   test('tokens of bytes decode', () {
     final frame = _tokens([97, 98], [1, 0, 1], 3, alphabetNode: (10, [0]));

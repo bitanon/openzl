@@ -313,11 +313,12 @@ size; OpenZL's gains come from structure, such as the numbers in the
   or graphs that join streams. Supported transforms include those above,
   constants, little-endian numeric and struct conversions, ZigZag and
   delta up to 32 bits, Field LZ, offset and length quantization, transpose
-  and n-way splits, tokenization, flatpack, and from version 15 Huffman
-  and FSE. Meta's Huffman, FSE and default Field LZ graphs decode.
-- Other graphs, including other transforms that split a stream, the
-  Huffman and FSE of versions before 15, custom nodes, trained
-  dictionaries, and multiple or typed frame inputs, are unsupported.
+  and n-way splits, tokenization, flatpack, and Huffman and FSE in the
+  formats of every version. Meta's Huffman, FSE and default Field LZ
+  graphs decode.
+- Other graphs, including other transforms that split a stream, custom
+  nodes, trained dictionaries, and multiple or typed frame inputs, are
+  unsupported.
   Malformed or unsupported frames and trailing bytes raise
   `FormatException`.
 - `OpenZLDecoder(maxOutputSize: 8 << 20)` limits output to 8 MiB. The
@@ -488,7 +489,7 @@ cc -I"$REF/include" -I"$REF/src" tool/reference.c "$REF/libopenzl.a" \
 dart run tool/check_reference.dart build/reference
 ```
 
-It prints `Verified 58 C fixtures and 336 Dart frames.` The three arguments
+It prints `Verified 68 C fixtures and 336 Dart frames.` The three arguments
 to the C program select a graph, frame version and checksum flags, and it
 reads and writes hex. For example, `echo 616263 | build/reference 0 28 3`
 writes the stored frame for `abc` with both checksums. A graph of `-1`

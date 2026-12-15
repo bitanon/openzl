@@ -50,6 +50,9 @@ Uint8List? readBlock(
   }
   // A stored block, or one only relabeled, views the frame, which may be
   // the caller's input.
+  if (nodes.isEmpty) {
+    return Uint8List.fromList(block);
+  }
   for (var i = 0; i < slots.length; i++) {
     if (identical(slots[i], block)) {
       return Uint8List.fromList(block);
@@ -60,6 +63,7 @@ Uint8List? readBlock(
 
 // Runs [nodes] on the block's [streams], as `readPayload` returns them,
 // and returns the last stream.
+@pragma('vm:prefer-inline')
 Uint8List _run(
   List<Uint8List?> streams,
   List<Node> nodes,

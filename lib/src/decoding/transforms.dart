@@ -8,6 +8,7 @@ import '../algorithms/delta.dart';
 import '../algorithms/field_lz.dart';
 import '../algorithms/fse.dart';
 import '../algorithms/huffman.dart';
+import '../algorithms/legacy_entropy.dart';
 import '../algorithms/lz4.dart';
 import '../algorithms/quantize.dart';
 import '../algorithms/tokenize.dart';
@@ -206,6 +207,48 @@ Uint8List restoreHuffman(
   return wide
       ? decodeHuffman16(table, bits, size, four)
       : decodeHuffman(table, bits, size, four);
+}
+
+/// Undoes the FSE or Huffman of a frame of [version] before 15, transform
+/// [id], as [header] describes. Returns the bytes and their width, which
+/// is a record width for records. The tables are charged to [budget].
+(Uint8List, int) restoreLegacyEntropy(
+  Uint8List data,
+  Uint8List header,
+  int id,
+  int version,
+  int limit,
+  WorkBudget budget,
+) {
+  if (version > 14) {
+    throw FormatException('Unsupported OpenZL transform $id');
+  }
+  var states = 2, width = 1, coded = 1;
+  if (id == TransformId.legacyFse && header.isNotEmpty) {
+    states = header[0];
+    if (header.length != 1 || (states != 2 && states != 4)) {
+      throw const FormatException('Invalid entropy header');
+    }
+  } else if (id == TransformId.legacyHuffmanStruct) {
+    // Whether the records were transposed into bytes, then their width.
+    if (header.length < 2) {
+      throw const FormatException('Invalid entropy header');
+    }
+    final r = ByteReader(header)..pos = 1;
+    width = r.varint();
+    if (width == 0 || r.pos != header.length) {
+      throw const FormatException('Invalid entropy header');
+    }
+    if (version >= 11 && width > 2) {
+      throw const FormatException('Invalid element width');
+    }
+    coded = header[0] != 0 ? 1 : width;
+  }
+  final out = decodeLegacyEntropy(data, coded, states, limit, budget);
+  if (out.length % width != 0) {
+    throw const FormatException('Invalid element width');
+  }
+  return (out, width);
 }
 
 // The header of FSE and Huffman: a byte of flags, then the number of
