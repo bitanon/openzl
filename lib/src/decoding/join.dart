@@ -66,6 +66,27 @@ Data restoreJoin(
       ..kind = kind
       ..width = width;
   }
+  if (id == TransformId.pivcoHuffman) {
+    // The weights, then the bits.
+    final weights = inputs[0];
+    if (weights.kind != Kind.numeric ||
+        weights.width != 1 ||
+        inputs[1].kind != Kind.serial) {
+      throw const FormatException('Invalid transform input');
+    }
+    data = restorePivco(
+      weights.bytes,
+      inputs[1].bytes,
+      header,
+      version,
+      limit,
+      budget,
+    );
+    budget.charge(data.length);
+    return Data(data)
+      ..kind = Kind.serial
+      ..width = 1;
+  }
   if (id == TransformId.splitN ||
       id == TransformId.splitNStruct ||
       id == TransformId.splitNNumeric) {

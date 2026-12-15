@@ -1,7 +1,7 @@
 # _next_
 
-Field LZ, Huffman, FSE and numeric transformer decoding, and blocks that
-store several streams.
+Field LZ, Huffman, PIVCO Huffman, FSE and numeric transformer decoding,
+and blocks that store several streams.
 
 - ✨ **New**
   - The decoder reads Field LZ (standard transform 24) and the blocks Meta's
@@ -21,6 +21,9 @@ store several streams.
   - The decoder reads range packing (standard transform 35), divide-by
     (53) and sparse numbers (66), and delta and ZigZag on 64-bit integers.
     Frames of Meta's `ZL_GRAPH_TRANSFORMER_NUMERIC` decode.
+  - The decoder reads PIVCO Huffman (standard transform 67, from version
+    27), so frames of Meta's `ZL_GRAPH_HUFFMAN_PIVCO` decode, in blocks
+    of any size up to 256 MiB.
 - 🔧 **Improvements**
   - A decoded stream between transforms may exceed the remaining output
     limit by 64 KiB: a small block may hold a table of 256 Huffman

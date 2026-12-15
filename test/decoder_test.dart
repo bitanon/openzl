@@ -292,6 +292,29 @@ Uint8List _sparse(
       size,
     );
 
+// PIVCO Huffman of [size] bytes: byte [weights], or of [width] bytes, and
+// [bits], with the [header] of size and block size, in a frame of
+// [version].
+Uint8List _pivco(
+  List<int> weights,
+  List<int> bits,
+  List<int> header,
+  int size, {
+  int width = 1,
+  int version = 28,
+}) =>
+    _graph(
+      [
+        (10, [width.bitLength - 1], 1, 0),
+        (67, header, 0, 0),
+      ],
+      [weights, bits],
+      size,
+    )..[0] = 192 + version;
+
+// Weights of a code of symbol 0 in one bit and 1 and 2 in two.
+const _three = [2, 1, 1];
+
 // Transform [id] of two stored streams, the second its first input.
 Uint8List _join(int id, List<int> second, List<int> first, int size) =>
     _graph([(id, [], 0, 0)], [second, first], size);
@@ -778,6 +801,47 @@ void main() {
         _sparse([255, 255, 255, 255], 4, [], 1, [], 1),
         'OpenZL output exceeds limit',
       ),
+      // PIVCO Huffman: the size, then a block size of 1 to 2^28 if any,
+      // weights of a complete code, and bits that match it exactly.
+      (
+        _pivco(_three, [0x36, 1, 6], [6], 6, version: 26),
+        'PIVCO Huffman requires version 27',
+      ),
+      (_pivco(_three, [0x36, 1, 6], [], 6), 'Truncated OpenZL frame'),
+      (_pivco(_three, [0x36, 1, 6], [6, 0], 6), 'Invalid PIVCO Huffman header'),
+      (
+        _pivco(_three, [0x36, 1, 6], [6, 0x81, 0x80, 0x80, 0x80, 1], 6),
+        'Invalid PIVCO Huffman header',
+      ),
+      (
+        _pivco(_three, [0x36, 1, 6], [6, 0x80, 0x80, 0x80, 0x80, 0x10], 6),
+        'Invalid PIVCO Huffman header',
+      ),
+      (
+        _pivco(_three, [0x36, 1, 6], [0x80, 0x80, 0x40], 6),
+        'OpenZL output exceeds limit',
+      ),
+      (
+        _pivco([...List.filled(256, 0), 1], [], [5], 5),
+        'Invalid PIVCO Huffman',
+      ),
+      (_pivco([1], [], [0], 0), 'Invalid PIVCO Huffman'),
+      (_pivco([], [], [5], 5), 'Invalid PIVCO Huffman'),
+      (_pivco([], [1], [0], 0), 'Invalid PIVCO Huffman'),
+      (_pivco([13], [], [5], 5), 'Invalid PIVCO Huffman'),
+      (_pivco([1, 1, 1], [0], [5], 5), 'Invalid PIVCO Huffman'),
+      (_pivco(List.filled(256, 12), [], [5], 5), 'Invalid PIVCO Huffman'),
+      (_pivco([0, 0], [], [5], 5), 'Invalid PIVCO Huffman'),
+      (_pivco(_three, [0xf6, 1, 6], [6], 6), 'Invalid PIVCO Huffman'),
+      (_pivco(_three, [0xf6, 0, 6], [6], 6), 'Invalid PIVCO Huffman'),
+      (_pivco(_three, [0x36, 1, 6, 0], [6], 6), 'Invalid PIVCO Huffman'),
+      (_pivco(_three, [0x36, 1], [6], 6), 'Invalid PIVCO Huffman'),
+      (_pivco(_three, [0x36], [6], 6), 'Invalid PIVCO Huffman'),
+      (_pivco([1, 1, 1, 1], [0x63], [5], 5), 'Invalid PIVCO Huffman'),
+      (
+        _pivco([2, 0, 1, 0, 1, 0], [0x36, 1, 6], [6], 6, width: 2),
+        'Invalid transform input',
+      ),
     ];
     for (final (i, (data, message)) in cases.indexed) {
       test('$i $message', () {
@@ -1087,6 +1151,49 @@ void main() {
     expect(
       openzl.decode(_sparse([5], 1, [], 8, [1, 2], 40)),
       [for (var i = 0; i < 5; i++) ..._u64(0x0201, 0)],
+    );
+  });
+  test('PIVCO Huffman decodes', () {
+    // One symbol reads no bits; two read only bitmaps.
+    expect(openzl.decode(_pivco([0, 1], [], [5], 5)), [1, 1, 1, 1, 1]);
+    expect(openzl.decode(_pivco([1, 1], [0x16], [5], 5)), [0, 1, 1, 0, 1]);
+    // The root bitmap and its count of ones, then the bitmap of 1 and 2.
+    expect(
+      openzl.decode(_pivco(_three, [0x36, 1, 6], [6], 6)),
+      [0, 1, 2, 0, 2, 1],
+    );
+    // Four codes of two bits make one flat leaf of 2-bit indices.
+    expect(
+      openzl.decode(_pivco([1, 1, 1, 1], [0x63, 3], [5], 5)),
+      [3, 0, 2, 1, 3],
+    );
+    // A flat leaf of the four 3-bit codes beside two 2-bit codes.
+    expect(
+      openzl.decode(_pivco([2, 2, 1, 1, 1, 1], [0x1a, 3, 0x9c, 0, 2], [8], 8)),
+      [2, 0, 5, 1, 0, 3, 4, 2],
+    );
+    // Blocks of 4 bytes; the C library ignores what follows the header.
+    for (final header in [
+      [6, 4],
+      [6, 4, 9],
+    ]) {
+      expect(
+        openzl.decode(_pivco(_three, [0x26, 2, 0x0b, 1], header, 6)),
+        [0, 1, 2, 0, 2, 1],
+      );
+    }
+    // An empty node still aligns to a byte.
+    expect(openzl.decode(_pivco(_three, [0], [3], 3)), [0, 0, 0]);
+    // Nothing to decode: any block size.
+    expect(openzl.decode(_pivco([], [], [0], 0)), isEmpty);
+    expect(
+      openzl.decode(_pivco([], [], [0, ...List.filled(9, 0xff), 1], 0)),
+      isEmpty,
+    );
+    // 256 weights.
+    expect(
+      openzl.decode(_pivco([...List.filled(255, 0), 1], [], [5], 5)),
+      List.filled(5, 255),
     );
   });
   test('tokens of bytes decode', () {

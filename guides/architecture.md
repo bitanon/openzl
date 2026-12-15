@@ -26,7 +26,7 @@ lib/
       bitpack.dart  unpack.dart  constant.dart  delta.dart  lz4.dart
       transpose.dart  zstd.dart  field_lz.dart  quantize.dart
       bits.dart  fse.dart  huffman.dart  legacy_entropy.dart  tokenize.dart
-      range_pack.dart  divide_by.dart  sparse.dart
+      range_pack.dart  divide_by.dart  sparse.dart  pivco.dart
     encoding/            the encoder's own steps
       header.dart  block.dart  plan.dart  select.dart  numeric.dart
     decoding/            the decoder's own steps

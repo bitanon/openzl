@@ -152,4 +152,10 @@ abstract final class TransformId {
   /// the others and the others, from version 26; its header holds the
   /// repeated value.
   static const sparseNumbers = 66;
+
+  /// Codes bytes with PIVCO Huffman, from version 27: a stream of Huffman
+  /// weights and a bitstream that partitions the bytes level by level
+  /// down the code tree; its header holds the number of bytes, then the
+  /// block size if any.
+  static const pivcoHuffman = 67;
 }

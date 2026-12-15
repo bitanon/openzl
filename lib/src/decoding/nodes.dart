@@ -38,7 +38,8 @@ int inputCount(int id) => switch (id) {
       TransformId.flatpack ||
       TransformId.tokenize ||
       TransformId.tokenizeNumeric ||
-      TransformId.sparseNumbers =>
+      TransformId.sparseNumbers ||
+      TransformId.pivcoHuffman =>
         2,
       TransformId.transposeSplit2 => 2,
       TransformId.transposeSplit4 => 4,

@@ -122,6 +122,7 @@ static ZL_GraphID build(ZL_Compressor* c) {
             return ZL_Compressor_registerStaticGraph_fromNode1o(c,
                     nodes[graph - 28], ZL_GRAPH_TRANSFORMER_NUMERIC);
         }
+        case 31: return ZL_GRAPH_HUFFMAN_PIVCO;
         default: return ZL_GRAPH_COMPRESS_GENERIC;
     }
 }

@@ -11,6 +11,7 @@ import '../algorithms/fse.dart';
 import '../algorithms/huffman.dart';
 import '../algorithms/legacy_entropy.dart';
 import '../algorithms/lz4.dart';
+import '../algorithms/pivco.dart';
 import '../algorithms/quantize.dart';
 import '../algorithms/range_pack.dart';
 import '../algorithms/sparse.dart';
@@ -210,6 +211,48 @@ Uint8List restoreHuffman(
   return wide
       ? decodeHuffman16(table, bits, size, four)
       : decodeHuffman(table, bits, size, four);
+}
+
+/// Undoes PIVCO Huffman: decodes bytes from [bits] with the [weights] of
+/// their codes. [header] holds the number of bytes, then the block size
+/// if any; the C library ignores what follows. The two block buffers are
+/// charged to [budget].
+Uint8List restorePivco(
+  Uint8List weights,
+  Uint8List bits,
+  Uint8List header,
+  int version,
+  int limit,
+  WorkBudget budget,
+) {
+  if (version < 27) {
+    throw const FormatException('PIVCO Huffman requires version 27');
+  }
+  final r = ByteReader(header);
+  final size = r.varint();
+  var block = size;
+  if (r.pos != header.length) {
+    final (lo, hi) = r.varint64();
+    if (lo == 0 && hi == 0) {
+      throw const FormatException('Invalid PIVCO Huffman header');
+    }
+    block = hi != 0 || lo > pivcoMaxBlock ? pivcoMaxBlock + 1 : lo;
+  }
+  if (weights.length > 256 || (size == 0) != weights.isEmpty) {
+    throw const FormatException('Invalid PIVCO Huffman');
+  }
+  checkOutputSize(size, limit);
+  if (size == 0) {
+    if (bits.isNotEmpty) {
+      throw const FormatException('Invalid PIVCO Huffman');
+    }
+    return Uint8List(0);
+  }
+  if (block > pivcoMaxBlock) {
+    throw const FormatException('Invalid PIVCO Huffman header');
+  }
+  budget.charge(2 * (size < block ? size : block));
+  return decodePivco(weights, bits, size, block);
 }
 
 /// Undoes the FSE or Huffman of a frame of [version] before 15, transform
