@@ -39,6 +39,7 @@ int inputCount(int id) => switch (id) {
       TransformId.sentinel ||
       TransformId.muxLengths ||
       TransformId.floatDeconstruct ||
+      TransformId.mergeSorted ||
       TransformId.quantizeOffsets ||
       TransformId.quantizeLengths ||
       TransformId.fse ||

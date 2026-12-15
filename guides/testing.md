@@ -30,7 +30,7 @@ test_integration/         a consumer app that calls every public API element
 
 ## Known answers
 
-`test/fixtures/openzl_vectors.dart` holds 104 frames written by the C
+`test/fixtures/openzl_vectors.dart` holds 108 frames written by the C
 library, in 14 format versions from 8 to 28, with and without checksums.
 Each row records the C graph selector, the format version, the checksum
 flags, the plaintext and the frame, all as the C helper received and
@@ -129,7 +129,7 @@ dart run tool/check_reference.dart build/reference
 The check regenerates every fixture and compares it with the stored one,
 then has the C library decode 336 frames from this encoder: every graph, at
 eight sizes from empty to just over 1 MiB, with six data patterns. It
-prints `Verified 104 C fixtures and 336 Dart frames.`
+prints `Verified 108 C fixtures and 336 Dart frames.`
 
 Run it whenever a change touches how frames are read or written. It is not
 part of CI, because it needs the C library built.

@@ -15,6 +15,7 @@ import '../algorithms/huffman.dart';
 import '../algorithms/legacy_entropy.dart';
 import '../algorithms/lz.dart';
 import '../algorithms/lz4.dart';
+import '../algorithms/merge_sorted.dart';
 import '../algorithms/partition.dart';
 import '../algorithms/pivco.dart';
 import '../algorithms/quantize.dart';
@@ -243,6 +244,42 @@ Uint8List restoreFields(List<Uint8List> fields, List<int> widths, int limit) {
   }
   checkOutputSize(count * outWidth, limit);
   return (joinBits(fields, widths, bits, count, outWidth), outWidth);
+}
+
+/// Undoes merge sorted: splits [merged], 32-bit values, into the runs
+/// whose sizes [header] lists as varints, following [bitsets], integers of
+/// [width] bytes, one per value.
+Uint8List restoreMerged(
+  Uint8List bitsets,
+  int width,
+  Uint8List merged,
+  Uint8List header,
+  int version,
+  int limit,
+) {
+  if (version < 9) {
+    throw const FormatException('Merge sorted requires version 9');
+  }
+  final count = merged.length >>> 2;
+  if (bitsets.length != count * width) {
+    throw const FormatException('Invalid transform input');
+  }
+  final r = ByteReader(header), sizes = <int>[];
+  var total = 0;
+  while (r.pos < header.length) {
+    final (lo, hi) = r.varint64();
+    // At most one run per bit, each no longer than the values.
+    if (hi != 0 || sizes.length == 8 * width) {
+      throw const FormatException('Invalid merged sizes');
+    }
+    sizes.add(lo);
+    total += lo;
+  }
+  if (total > 8 * width * count) {
+    throw const FormatException('Invalid merged sizes');
+  }
+  checkOutputSize(4 * total, limit);
+  return unmergeSorted(bitsets, width, merged, sizes, total);
 }
 
 /// Undoes a conversion to big-endian integers of [width] bytes.

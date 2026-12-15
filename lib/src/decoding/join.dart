@@ -163,6 +163,27 @@ Data restoreJoin(
       ..kind = Kind.numeric
       ..width = width;
   }
+  if (id == TransformId.mergeSorted) {
+    // The bitsets, then the merged values.
+    final bitsets = inputs[0], merged = inputs[1];
+    if (bitsets.kind != Kind.numeric ||
+        merged.kind != Kind.numeric ||
+        merged.width != 4) {
+      throw const FormatException('Invalid transform input');
+    }
+    data = restoreMerged(
+      bitsets.bytes,
+      bitsets.width,
+      merged.bytes,
+      header,
+      version,
+      limit,
+    );
+    budget.charge(data.length);
+    return Data(data)
+      ..kind = Kind.numeric
+      ..width = 4;
+  }
   if (id == TransformId.floatDeconstruct) {
     // Signs and fractions, then exponents.
     final signs = inputs[0], exponents = inputs[1];

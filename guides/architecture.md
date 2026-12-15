@@ -28,7 +28,7 @@ lib/
       bits.dart  fse.dart  huffman.dart  legacy_entropy.dart  tokenize.dart
       range_pack.dart  divide_by.dart  sparse.dart  pivco.dart
       partition.dart  lz.dart  sentinel.dart  endian.dart  float.dart
-      bit_split.dart
+      bit_split.dart  merge_sorted.dart
     encoding/            the encoder's own steps
       header.dart  block.dart  plan.dart  select.dart  numeric.dart
     decoding/            the decoder's own steps

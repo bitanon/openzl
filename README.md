@@ -313,10 +313,11 @@ size; OpenZL's gains come from structure, such as the numbers in the
   or graphs that join streams. Supported transforms include those above,
   constants, numeric and struct conversions in either byte order, ZigZag
   and delta up to 64 bits, range packing, division by a common divisor,
-  sparse numbers, sentinel values, float deconstruction, LZ with muxed
-  lengths, Field LZ, offset and length quantization, transpose, struct,
-  bit and n-way splits, tokenization, flatpack, partitioning, PIVCO
-  Huffman, and Huffman and FSE in the formats of every version. Meta's LZ, Huffman, PIVCO Huffman, FSE, default Field LZ,
+  sparse numbers, sentinel values, float deconstruction, merged sorted
+  runs, LZ with muxed lengths, Field LZ, offset and length quantization,
+  transpose, struct, bit and n-way splits, tokenization, flatpack,
+  partitioning, PIVCO Huffman, and Huffman and FSE in the formats of every
+  version. Meta's LZ, Huffman, PIVCO Huffman, FSE, default Field LZ,
   numeric transformer and partition bitpack graphs decode.
 - Other graphs, including other transforms that split a stream, custom
   nodes, trained dictionaries, and multiple or typed frame inputs, are
@@ -369,7 +370,7 @@ Expected frames come from Meta's C library, never from this package's own
 output, so an encoder and decoder that agree only with each other cannot
 pass.
 
-- **Reference frames.** 104 frames written by
+- **Reference frames.** 108 frames written by
   [Meta OpenZL at eff3d2c8](https://github.com/meta/openzl/tree/eff3d2c8db854108e8b5b6ce178a41640740f3c9),
   in 14 format versions from 8 to 28, on both sides of each version where
   the format changes, with and without checksums, decode to their original
@@ -491,7 +492,7 @@ cc -I"$REF/include" -I"$REF/src" tool/reference.c "$REF/libopenzl.a" \
 dart run tool/check_reference.dart build/reference
 ```
 
-It prints `Verified 104 C fixtures and 336 Dart frames.` The three arguments
+It prints `Verified 108 C fixtures and 336 Dart frames.` The three arguments
 to the C program select a graph, frame version and checksum flags, and it
 reads and writes hex. For example, `echo 616263 | build/reference 0 28 3`
 writes the stored frame for `abc` with both checksums. A graph of `-1`

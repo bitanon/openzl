@@ -9,6 +9,7 @@
 #include "openzl/codecs/zl_conversion.h"
 #include "openzl/codecs/zl_float_deconstruct.h"
 #include "openzl/codecs/zl_lz.h"
+#include "openzl/codecs/zl_merge_sorted.h"
 #include "openzl/codecs/zl_partition.h"
 #include "openzl/codecs/zl_split_by_struct.h"
 
@@ -177,6 +178,12 @@ static ZL_GraphID build(ZL_Compressor* c) {
                     ZL_Compressor_registerStaticGraph_fromNode(c, split,
                             ZL_GRAPHLIST(ZL_GRAPH_STORE)));
         }
+        case 51:
+            // Sorted runs of 32-bit integers merged, both outputs stored.
+            return ZL_Compressor_registerStaticGraph_fromNode1o(c,
+                    ZL_NODE_INTERPRET_AS_LE32,
+                    ZL_Compressor_registerMergeSortedGraph(c, ZL_GRAPH_STORE,
+                            ZL_GRAPH_STORE, ZL_GRAPH_STORE));
         default: return ZL_GRAPH_COMPRESS_GENERIC;
     }
 }

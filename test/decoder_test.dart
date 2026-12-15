@@ -470,6 +470,29 @@ Uint8List _bits(
       version: version,
     );
 
+// Merge sorted of [size] bytes: [bitsets], integers of [width] bytes, the
+// [merged] 32-bit values, and the [header] of run sizes.
+Uint8List _merge(
+  List<int> bitsets,
+  int width,
+  List<int> merged,
+  List<int> header,
+  int size,
+) =>
+    _graph(
+      [
+        (10, [2], 1, 0),
+        (10, [width.bitLength - 1], 1, 0),
+        (43, header, 0, 0),
+        (9, [], 0, 0),
+      ],
+      [
+        [for (final v in merged) ..._le32(v)],
+        bitsets,
+      ],
+      size,
+    );
+
 // Split by struct of [size] bytes: the [fields], stored, of records of
 // [widths] bytes. The decoder takes its inputs in reverse order.
 Uint8List _struct(
@@ -1331,6 +1354,43 @@ void main() {
             [List.filled(40000, 1), List.filled(40000, 1)], [1, 1], [2, 8], 4),
         'OpenZL output exceeds limit',
       ),
+      // Merge sorted: runs that fit the values and the bits of the
+      // bitsets, at most 64, each filled.
+      (_merge([1], 1, [1], [2], 8), 'Invalid merged values'),
+      (_merge([1], 1, [1], [9], 36), 'Invalid merged sizes'),
+      (_merge([1], 1, [1], List.filled(9, 0), 0), 'Invalid merged sizes'),
+      (
+        _merge(List.filled(8, 0), 8, [1], List.filled(65, 0), 0),
+        'Invalid merged sizes',
+      ),
+      (_merge([1], 1, [1], [0x80], 4), 'Truncated OpenZL frame'),
+      (
+        _merge([1], 1, [1], [0x80, 0x80, 0x80, 0x80, 0x10], 4),
+        'Invalid merged sizes',
+      ),
+      (
+        _graph([
+          (10, [1], 1, 0),
+          (10, [0], 1, 0),
+          (43, [1], 0, 0),
+          (9, [], 0, 0),
+        ], [
+          [1, 0],
+          [1],
+        ], 2),
+        'Invalid transform input',
+      ),
+      (_merge([1, 1], 1, [1], [1], 4), 'Invalid transform input'),
+      (
+        _merge(List.filled(40000, 255), 1, List.filled(40000, 1),
+            [0x90, 0xa7, 0x12], 4),
+        'OpenZL output exceeds limit',
+      ),
+      (
+        fromHex(openzlVectors.firstWhere((v) => v.$1 == 51 && v.$2 == 9).$5)
+          ..[0] = 0xc8,
+        'Merge sorted requires version 9',
+      ),
       // Big-endian integers, from version 21.
       (
         _frame([
@@ -2178,6 +2238,34 @@ void main() {
     ];
     for (final (frame, out) in cases) {
       expect(openzl.decode(frame), out);
+    }
+  });
+
+  test('merged sorted runs decode', () {
+    final cases = <(Uint8List, List<int>)>[
+      // Two runs of two, a value in both.
+      (_merge([3, 1, 2], 1, [10, 20, 30], [2, 2], 16), [10, 20, 10, 30]),
+      // Bits of a full run, and past the last run, are ignored.
+      (_merge([1, 1, 1], 1, [1, 2, 3], [2], 8), [1, 2]),
+      (_merge([0xff], 1, [7], [1], 4), [7]),
+      // No runs, and an empty one.
+      (_merge([1], 1, [7], [], 0), []),
+      (_merge([2], 1, [9], [0, 1], 4), [9]),
+      // 64 runs, and the bits at 32, 8 and 31 of wider bitsets.
+      (
+        _merge(List.filled(8, 255), 8, [5], List.filled(64, 1), 256),
+        [for (var i = 0; i < 64; i++) 5],
+      ),
+      (
+        _merge(
+            [0, 0, 0, 0, 1, 0, 0, 0], 8, [5], List.filled(33, 0)..[32] = 1, 4),
+        [5],
+      ),
+      (_merge([0, 1], 2, [6], [0, 0, 0, 0, 0, 0, 0, 0, 1], 4), [6]),
+      (_merge([0, 0, 0, 0x80], 4, [7], List.filled(32, 0)..[31] = 1, 4), [7]),
+    ];
+    for (final (frame, values) in cases) {
+      expect(openzl.decode(frame), [for (final v in values) ..._le32(v)]);
     }
   });
 

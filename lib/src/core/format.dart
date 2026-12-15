@@ -139,6 +139,11 @@ abstract final class TransformId {
   /// are variable inputs, one per field, of records as wide as the field.
   static const splitByStruct = 41;
 
+  /// Merges sorted runs of 32-bit integers into their sorted unique values
+  /// and a bitset per value of the runs that hold it, from version 9; its
+  /// header lists the sizes of the runs.
+  static const mergeSorted = 43;
+
   /// Stores a run of one byte once; its header is the count.
   static const constant = 44;
 
