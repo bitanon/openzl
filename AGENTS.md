@@ -41,7 +41,7 @@ dart run tool/check_reference.dart build/reference  # against the C library (REA
 
 Plain `dart test` runs vm and node. Every `scripts/*.sh` has a `.bat` twin;
 change both. First coverage run: `sh scripts/globals.sh`. pana runs only in
-CI's release matrix.
+CI, on pushes and pull requests to main, not in the release run.
 
 **Skills** (`.claude/skills/<name>/SKILL.md`; other agents: read the file
 before the task):
