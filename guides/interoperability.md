@@ -25,19 +25,21 @@ frame.
 The decoder reads versions 8 to 28, when the frame has:
 
 - a known content size and one serial input;
-- at most 64 transforms per block, each restoring one stream: a chain over
-  one stored stream, or graphs that join streams, each stored or restored
-  by the transforms below;
+- at most 64 transforms per block, each restoring one stream, or two for
+  muxed lengths: a chain over one stored stream, or graphs that join
+  streams, each stored or restored by the transforms below;
 - only these standard transforms: constant, bit packing, delta and ZigZag
-  up to 64 bits, range packing, divide-by, sparse numbers, transpose,
-  transpose split, n-way split, the little-endian numeric and struct
-  conversions, LZ4, Zstandard, Field LZ, the quantization of offsets and
-  lengths, tokenization, flatpack, partitioning, PIVCO Huffman, and Huffman
-  and FSE: standard transforms 15 to 17 up to version 14, and the transforms
-  that replaced them from version 15.
+  up to 64 bits, range packing, divide-by, sparse numbers, sentinel,
+  transpose, transpose split, n-way split, the little-endian numeric and
+  struct conversions, LZ4, Zstandard, LZ with muxed lengths, Field LZ, the
+  quantization of offsets and lengths, tokenization, flatpack,
+  partitioning, PIVCO Huffman, and Huffman and FSE: standard transforms 15
+  to 17 up to version 14, and the transforms that replaced them from
+  version 15.
 
 In C terms, frames made with `ZL_GRAPH_STORE`, `ZL_GRAPH_CONSTANT`,
-`ZL_GRAPH_BITPACK`, `ZL_GRAPH_LZ4`, `ZL_GRAPH_ZSTD`, `ZL_GRAPH_HUFFMAN`,
+`ZL_GRAPH_BITPACK`, `ZL_GRAPH_LZ4`, `ZL_GRAPH_ZSTD`, `ZL_GRAPH_LZ`,
+`ZL_GRAPH_HUFFMAN`,
 `ZL_GRAPH_HUFFMAN_PIVCO`, `ZL_GRAPH_FSE`, `ZL_GRAPH_FIELD_LZ`,
 `ZL_GRAPH_TRANSFORMER_NUMERIC` on 16, 32 or 64-bit integers,
 `ZL_GRAPH_PARTITION_BITPACK` on 16 or 32-bit integers, pipelines of
@@ -54,9 +56,8 @@ which the Huffman and FSE graphs code in chunks, decode too.
 Frames that use any of these raise `FormatException: Unsupported ...` or a
 similar message:
 
-- other transforms that split a stream into several, such as dispatch;
-- the LZ codec (standard transforms 18, 19 and 65), which `ZL_GRAPH_LZ`
-  writes;
+- other standard transforms, such as dispatch, float deconstruction and
+  ROLZ;
 - custom transforms and trained dictionaries;
 - several inputs, or typed inputs, in one frame;
 - frames without a stated content size.
@@ -69,13 +70,17 @@ frames must be read by Dart.
 A corrupt partition stream can name a partition past the last one or run
 out of offset bits. The C library's answer then depends on the processor,
 or on memory it never wrote, so this decoder rejects such frames.
+Likewise, an LZ match at offset 0 is invalid in the format's
+specification, and the C library rejects one near the end of a block but
+accepts one elsewhere, copying bytes it wrote ahead of the literals. This
+decoder rejects every offset of 0.
 
 ## How it is checked
 
 Expected bytes always come from the C library, never from this package's
 own output:
 
-- **Reference frames.** 81 frames written by the C library, in 14 format
+- **Reference frames.** 84 frames written by the C library, in 14 format
   versions from 8 to 28, with and without checksums, are fixtures in the
   tests. Each decodes to its original bytes, and the encoder reproduces 7
   of them byte for byte.

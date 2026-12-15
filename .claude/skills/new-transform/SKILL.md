@@ -17,9 +17,11 @@ description: "Add or extend an OpenZL transform, decoding path or compression gr
    rest. `inputCount` in `decoding/nodes.dart` gives each ID's fixed
    inputs, or 0 when the block gives the number as variable inputs (the
    transpose and n-way splits). A transform that reads several streams gets
-   its case in `restoreJoin` (`decoding/join.dart`). Several outputs
-   per node are not read yet. The C library hands a transform its
-   inputs in reverse order of the streams: decode a C frame by hand to
+   its case in `restoreJoin` (`decoding/join.dart`). Only muxed lengths
+   writes two streams: `readPayload` reads the second distance into
+   `Node.second` and `restoreMux` returns both outputs; another
+   multi-output transform needs the same. The C library hands a transform
+   its inputs in reverse order of the streams: decode a C frame by hand to
    confirm which stream is which.
    The writer currently emits one byte per node bitmap, enough for eight
    nodes. Check the longest composed graph, including transpose plus auto.

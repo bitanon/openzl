@@ -85,6 +85,20 @@ Uint8List _run(
     }
     return _serial(stream);
   }
+  return _join(streams, nodes, version, limit, budget);
+}
+
+// Runs [nodes] that read or write several of the block's [streams], and
+// returns the last stream. Kept out of `_run`, which is inlined: a larger
+// `_run` made chains of one transform slower.
+@pragma('vm:never-inline')
+Uint8List _join(
+  List<Uint8List?> streams,
+  List<Node> nodes,
+  int version,
+  int limit,
+  WorkBudget budget,
+) {
   // A transform writes only streams after its inputs, so each stream is
   // written before a transform reads it.
   final slots = [for (final s in streams) s == null ? null : Data(s)];
@@ -92,16 +106,24 @@ Uint8List _run(
   for (final node in nodes) {
     final base = end;
     end += node.inputs;
-    final Data output;
     if (node.inputs == 1) {
-      output = slots[base]!;
+      final output = slots[base]!;
       restoreNode(node, output, version, limit, budget);
-    } else {
-      final inputs = [for (var i = end - 1; i >= base; i--) slots[i]!];
-      output = restoreJoin(node, inputs, version, limit, budget);
+      slots[base] = null;
+      slots[end + node.distance] = output;
+      continue;
     }
+    final inputs = [for (var i = end - 1; i >= base; i--) slots[i]!];
     slots.fillRange(base, end, null);
-    slots[end + node.distance] = output;
+    if (node.second < 0) {
+      slots[end + node.distance] =
+          restoreJoin(node, inputs, version, limit, budget);
+    } else {
+      // Muxed lengths write the literal lengths, then the match lengths.
+      final (literals, matches) = restoreMux(node, inputs, limit, budget);
+      slots[end + node.distance] = literals;
+      slots[end + node.second] = matches;
+    }
   }
   return _serial(slots.last!);
 }

@@ -1,7 +1,7 @@
 # _next_
 
-Field LZ, Huffman, PIVCO Huffman, FSE, numeric transformer and partition
-decoding, and blocks that store several streams.
+LZ, Field LZ, Huffman, PIVCO Huffman, FSE, numeric transformer and
+partition decoding, and blocks that store several streams.
 
 - ✨ **New**
   - The decoder reads Field LZ (standard transform 24) and the blocks Meta's
@@ -26,6 +26,10 @@ decoding, and blocks that store several streams.
     of any size up to 256 MiB.
   - The decoder reads partitioning (standard transform 64), with its
     presets, so frames of Meta's `ZL_GRAPH_PARTITION_BITPACK` decode.
+  - The decoder reads LZ (standard transform 19), the muxed lengths it
+    takes (65), whose decoder writes two streams, and sentinel values (18),
+    all from version 24. Frames of Meta's `ZL_GRAPH_LZ` decode, and so do
+    more frames of its generic graph, which often picks LZ for text.
 - 🔧 **Improvements**
   - A decoded stream between transforms may exceed the remaining output
     limit by 64 KiB: a small block may hold a table of 256 Huffman

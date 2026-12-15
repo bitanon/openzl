@@ -5,6 +5,7 @@
 #include "openzl/zl_compress.h"
 #include "openzl/zl_compressor.h"
 #include "openzl/zl_decompress.h"
+#include "openzl/codecs/zl_lz.h"
 #include "openzl/codecs/zl_partition.h"
 
 static int graph, version, flags;
@@ -130,6 +131,7 @@ static ZL_GraphID build(ZL_Compressor* c) {
                     graph == 32 ? ZL_NODE_INTERPRET_AS_LE16
                                 : ZL_NODE_INTERPRET_AS_LE32,
                     ZL_GRAPH_PARTITION_BITPACK);
+        case 34: return ZL_GRAPH_LZ;
         default: return ZL_GRAPH_COMPRESS_GENERIC;
     }
 }

@@ -61,6 +61,16 @@ abstract final class TransformId {
   /// says whether they were transposed, then gives their width.
   static const legacyHuffmanStruct = 17;
 
+  /// Narrows integers by writing the rare wide ones as a sentinel value
+  /// and storing them apart, from version 24; its header is the sentinel,
+  /// if not the largest narrow value.
+  static const sentinel = 18;
+
+  /// Splits bytes into literals and matches of earlier bytes, in streams
+  /// of literals, offsets, literal lengths and match lengths, from version
+  /// 24; its header is the number of bytes.
+  static const lz = 19;
+
   /// Compresses serial bytes with Zstandard.
   static const zstd = 22;
 
@@ -152,6 +162,12 @@ abstract final class TransformId {
   /// in that range, in a bitstream; its header holds the width and the
   /// ranges.
   static const partition = 64;
+
+  /// Packs a literal length and a match length into a byte each, with the
+  /// lengths that do not fit in a stream of integers, from version 24; its
+  /// header is the split point and the match length bias. Its decoder
+  /// writes two streams.
+  static const muxLengths = 65;
 
   /// Writes integers that mostly repeat one value as the distances between
   /// the others and the others, from version 26; its header holds the

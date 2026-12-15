@@ -121,29 +121,45 @@ Uint8List _fieldLz({
   );
 }
 
-// A version 28 frame of [size] bytes in one block, without checksums:
-// [nodes] in decoder order, as ID, header, output distance and number of
-// variable inputs, over the [stored] streams.
+// A frame of [size] bytes in one block, without checksums: [nodes] in
+// decoder order, as ID, header, output distance and number of variable
+// inputs, over the [stored] streams. The nodes in [second] declare
+// [outputs] outputs, the second at the distance it maps them to, and
+// [padding] sets bits past the last node in their bitmap.
 Uint8List _graph(
   List<(int, List<int>, int, int)> nodes,
   List<List<int>> stored,
-  int size,
-) {
+  int size, {
+  Map<int, int> second = const {},
+  int outputs = 2,
+  int padding = 0,
+  int version = 28,
+}) {
   final n = nodes.length, bytes = (n + 7) ~/ 8;
-  final width = (stored.length + n - 1).bitLength;
+  final width = (stored.length + n + second.length - 1).bitLength;
   return Uint8List.fromList([
-    ...[220, 165, 177, 215, 0, 1, ..._varint(size + 1)],
+    ...[192 + version, 165, 177, 215, 0, 1, ..._varint(size + 1)],
     ...[..._varint(n + 1), ..._varint(stored.length)],
     ...List.filled(bytes, 0), // No custom IDs.
-    ..._pack([for (final (id, _, _, _) in nodes) id], 7),
+    ..._pack([for (final (id, _, _, _) in nodes) id], version < 24 ? 6 : 7),
     ..._pack([for (final (_, h, _, _) in nodes) h.isEmpty ? 0 : 1], 1),
     for (final (_, h, _, _) in nodes)
       if (h.isNotEmpty) ..._varint(h.length - 1),
     ..._pack([for (final (_, _, _, vo) in nodes) vo == 0 ? 0 : 1], 1),
     for (final (_, _, _, vo) in nodes)
       if (vo != 0) ..._varint(vo - 1),
-    ...List.filled(bytes, 0), // One output each.
-    ..._pack([for (final (_, _, d, _) in nodes) d], width),
+    ..._pack([
+      for (var i = 0; i < n; i++) second.containsKey(i) ? 1 : 0,
+    ], 1)
+      ..last |= padding,
+    for (var i = 0; i < n; i++)
+      if (second.containsKey(i)) ..._varint(outputs - 2),
+    ..._pack([
+      for (final (i, (_, _, d, _)) in nodes.indexed) ...[
+        d,
+        if (second[i] case final s?) s,
+      ],
+    ], width),
     for (final s in stored) ..._varint(s.length),
     for (final (_, h, _, _) in nodes) ...h,
     for (final s in stored) ...s,
@@ -339,6 +355,101 @@ const _ranges = [1, 10, 4, 8, 4];
 
 // 2^64 - 1 as a varint.
 const _max64 = [255, 255, 255, 255, 255, 255, 255, 255, 255, 1];
+
+// LZ of [size] bytes in a frame of [version]: the [literals], and per
+// sequence the [offsets], [literalLengths] and [matchLengths], integers
+// of [width] bytes, with the [header] of the size.
+Uint8List _lz(
+  List<int> literals,
+  List<int> offsets,
+  List<int> literalLengths,
+  List<int> matchLengths,
+  int size, {
+  int width = 1,
+  List<int>? header,
+  int version = 28,
+}) =>
+    _graph(
+      [
+        (10, [width.bitLength - 1], 2, 0),
+        (10, [width.bitLength - 1], 2, 0),
+        (10, [width.bitLength - 1], 2, 0),
+        (19, header ?? _varint(size), 0, 0),
+      ],
+      [matchLengths, literalLengths, offsets, literals],
+      size,
+      version: version,
+    );
+
+// LZ of [size] bytes with muxed lengths: the [literals], and per sequence
+// the [offsets], bytes, and a [muxed] byte, its long lengths in [long],
+// integers of [width] bytes. [header] holds the split point and the bias.
+Uint8List _mux(
+  List<int> literals,
+  List<int> offsets,
+  List<int> muxed,
+  List<int> long,
+  int size, {
+  List<int> header = const [4],
+  int width = 1,
+}) =>
+    _graph(
+      [
+        (10, [width.bitLength - 1], 0, 0),
+        (65, header, 2, 0),
+        (10, [0], 2, 0),
+        (19, _varint(size), 0, 0),
+      ],
+      [long, muxed, offsets, literals],
+      size,
+      second: {1: 1},
+    );
+
+// Sentinel of [size] bytes: the [values], integers of [width] bytes, the
+// [exceptions], of [outWidth] bytes, and the [header] of the sentinel.
+Uint8List _sentinel(
+  List<int> values,
+  int width,
+  List<int> exceptions,
+  int outWidth,
+  List<int> header,
+  int size, {
+  int version = 28,
+}) =>
+    _graph(
+      [
+        (10, [outWidth.bitLength - 1], 1, 0),
+        (10, [width.bitLength - 1], 1, 0),
+        (18, header, 0, 0),
+        (9, [], 0, 0),
+      ],
+      [exceptions, values],
+      size,
+      version: version,
+    );
+
+// [value], below 2^53, as a little-endian integer of 8 bytes.
+List<int> _le64(int value) => [
+      for (var i = 0; i < 8; i++, value ~/= 256) value % 256,
+    ];
+
+// 2^64 - [n], for [n] from 1 to 256, as [_le64] writes it.
+List<int> _below64(int n) => [256 - n, ...List.filled(7, 255)];
+
+// The nodes of [_mux], with its header and size 1, to build the outputs by
+// hand, and streams of no long lengths, one sequence and "a".
+const _muxNodes = [
+  (10, [0], 0, 0),
+  (65, [4], 2, 0),
+  (10, [0], 2, 0),
+  (19, [1], 0, 0),
+];
+const _muxStored = [
+  <int>[],
+  [0],
+  [1],
+  [97],
+];
 
 // Transform [id] of two stored streams, the second its first input.
 Uint8List _join(int id, List<int> second, List<int> first, int size) =>
@@ -906,6 +1017,118 @@ void main() {
         _partition(List.filled(9000, 0), [], [3, 1, 1], 8),
         'OpenZL output exceeds limit',
       ),
+      // LZ: a varint size, sequences of equal counts, literals and matches
+      // within the output; offset 0 is invalid, as the specification says.
+      (_lz([97], [], [], [], 1, version: 23), 'LZ requires version 24'),
+      (_lz([97], [], [], [], 1, header: []), 'Truncated OpenZL frame'),
+      (_lz([97], [], [], [], 1, header: [1, 0]), 'Invalid LZ sequences'),
+      (_lz([97, 98], [1], [1], [], 2), 'Invalid LZ sequences'),
+      (_lz([97, 98], [1], [3], [0], 2), 'Invalid LZ literals'),
+      (_lz([97, 98, 99], [1], [3], [0], 2), 'Invalid LZ literals'),
+      (_lz([97, 98], [0], [1], [1], 3), 'Invalid LZ match'),
+      (_lz([97, 98], [2], [1], [1], 3), 'Invalid LZ match'),
+      (_lz([97, 98], [1], [1], [3], 3), 'Invalid LZ match'),
+      (_lz([97, 98, 99], [], [], [], 2), 'Invalid LZ literals'),
+      (_lz([97, 98, 99], [], [], [], 4), 'Invalid LZ literals'),
+      (
+        _lz([97, 98], [1, 0, 0, 0, 1, 0, 0, 0], _le64(1), _le64(0), 2,
+            width: 8),
+        'Invalid LZ sequences',
+      ),
+      (
+        _graph([
+          (10, [0], 2, 0),
+          (19, [1], 0, 0)
+        ], [
+          [1],
+          [1],
+          [1],
+          [97],
+        ], 1),
+        'Invalid transform input',
+      ),
+      (
+        _lz([97], [], [], [], 1, header: _varint(100000)),
+        'OpenZL output exceeds limit',
+      ),
+      // Sentinel: a varint that fits the values, which are no wider than
+      // the exceptions, one exception per sentinel.
+      (
+        _sentinel([1], 1, [], 1, [], 1, version: 23),
+        'Sentinel requires version 24',
+      ),
+      (_sentinel([1], 1, [], 1, [0x80], 1), 'Truncated OpenZL frame'),
+      (_sentinel([1], 1, [], 1, [0x80, 2], 1), 'Invalid sentinel'),
+      (
+        _sentinel([1], 1, [], 1, [0x80, 0x80, 0x80, 0x80, 0x10], 1),
+        'Invalid sentinel',
+      ),
+      (_sentinel([1, 0], 2, [], 1, [], 2), 'Invalid sentinel'),
+      (
+        _sentinel([255, 255], 1, [1], 1, [], 2),
+        'Invalid sentinel exceptions',
+      ),
+      (_sentinel([1], 1, [2], 1, [], 1), 'Invalid sentinel exceptions'),
+      (
+        _graph([
+          (10, [0], 1, 0),
+          (18, [], 0, 0),
+          (9, [], 0, 0)
+        ], [
+          [1],
+          [2],
+        ], 1),
+        'Invalid transform input',
+      ),
+      (
+        _sentinel(List.filled(9000, 1), 1, [], 8, [], 8),
+        'OpenZL output exceeds limit',
+      ),
+      // Muxed lengths: a header byte of split point and bias, two outputs,
+      // and every long length used.
+      (_mux([97], [1], [0], [], 1, header: []), 'Invalid muxed lengths header'),
+      (
+        _mux([97], [1], [0], [], 1, header: [9]),
+        'Invalid muxed lengths header'
+      ),
+      (
+        _mux([97], [1], [0], [], 1, header: [4, 0]),
+        'Invalid muxed lengths header',
+      ),
+      (_mux([97], [1], [0x0f], [], 1), 'Invalid muxed lengths'),
+      (_mux([97], [1], [0xf0], [], 1), 'Invalid muxed lengths'),
+      (_mux([97], [1], [0], [1], 1), 'Invalid muxed lengths'),
+      (_mux([97], [1], [0x0f], [], 1, width: 8), 'Invalid muxed lengths'),
+      (_mux([97], [1], [0xf0], [], 1, width: 8), 'Invalid muxed lengths'),
+      (_mux([97], [1], [0], _le64(1), 1, width: 8), 'Invalid muxed lengths'),
+      (_graph(_muxNodes, _muxStored, 1), 'Invalid transform outputs'),
+      (
+        _graph(_muxNodes, _muxStored, 1, second: {1: 1}, outputs: 3),
+        'Invalid transform outputs',
+      ),
+      (
+        _graph(_muxNodes, _muxStored, 1, second: {0: 1, 1: 1}),
+        'Unsupported OpenZL graph',
+      ),
+      (
+        _graph(
+            [
+              (10, [0], 1, 0),
+              ..._muxNodes.skip(1)
+            ],
+            _muxStored,
+            1,
+            second: {1: 1}),
+        'Invalid transform input',
+      ),
+      (
+        _graph(_muxNodes, _muxStored, 1, second: {1: 2}),
+        'Invalid stream distance',
+      ),
+      (
+        _mux([97], [], List.filled(9000, 0), [], 1, width: 8),
+        'OpenZL output exceeds limit',
+      ),
     ];
     for (final (i, (data, message)) in cases.indexed) {
       test('$i $message', () {
@@ -1323,6 +1546,133 @@ void main() {
       ),
       [0x42],
     );
+  });
+  test('LZ sequences decode', () {
+    List<int> text(String s) => s.codeUnits;
+    // Integers of 2 bytes: a match, then one overlapping its own output.
+    expect(
+      openzl.decode(
+        _lz(text('abc'), [3, 0, 1, 0], [3, 0, 0, 0], [2, 0, 4, 0], 9, width: 2),
+      ),
+      text('abcabbbbb'),
+    );
+    expect(
+      openzl.decode(_lz(text('ab'), _le64(1), _le64(2), _le64(3), 5, width: 8)),
+      text('abbbb'),
+    );
+    expect(
+      openzl.decode(_lz(text('hello'), [], [], [], 5, width: 4)),
+      text('hello'),
+    );
+    // An empty match still needs a valid offset.
+    expect(openzl.decode(_lz(text('ab'), [1], [1], [0], 2)), text('ab'));
+  });
+  test('muxed lengths decode', () {
+    List<int> text(String s) => s.codeUnits;
+    // Split at 4 bits: three literals, then a match of two.
+    expect(openzl.decode(_mux(text('abc'), [3], [0x23], [], 5)), text('abcab'));
+    expect(
+      openzl.decode(_mux(text('abxyz'), [1], [0x52], [], 10)),
+      text('abbbbbbxyz'),
+    );
+    // Lengths at their largest add a long length, the literal one first.
+    expect(
+      openzl.decode(
+        _mux(text('abcdefghijklmnopq'), [1], [0x0f], [2, 0], 17, width: 2),
+      ),
+      text('abcdefghijklmnopq'),
+    );
+    expect(
+      openzl
+          .decode(_mux(text('abcd'), [4], [0xf4], [1, 0, 0, 0], 20, width: 4)),
+      text('abcd' * 5),
+    );
+    // Lengths wrap at their width: 15 + 2^64 - 14 is 1.
+    expect(
+      openzl.decode(
+        _mux(text('a'), [1], [0xff], [..._below64(14), ..._le64(3)], 19,
+            width: 8),
+      ),
+      text('a' * 19),
+    );
+    expect(
+      openzl.decode(_mux(text('a'), [1], [241], [1], 1, header: [0xf0])),
+      text('a'),
+    );
+    // Split at 8 bits: every match length is the bias, 3, plus a long one.
+    expect(
+      openzl.decode(_mux(text('ab'), [2], [2], [1], 6, header: [0x38])),
+      text('ababab'),
+    );
+  });
+  test('sentinel values decode', () {
+    // The largest value is the default sentinel.
+    expect(
+      openzl.decode(_sentinel([1, 255, 3], 1, [0x34, 0x12], 2, [], 6)),
+      [1, 0, 0x34, 0x12, 3, 0],
+    );
+    expect(
+        openzl.decode(_sentinel([7, 2, 7], 1, [9, 8], 1, [7], 3)), [9, 2, 8]);
+    expect(
+      openzl.decode(
+        _sentinel(
+            [...List.filled(8, 255), ..._le64(5)], 8, _le64(6), 8, [], 16),
+      ),
+      [..._le64(6), ..._le64(5)],
+    );
+    expect(
+      openzl.decode(
+        _sentinel([0, 1, 1, 0], 2, [0x70, 0x11, 1, 0], 4, [0x80, 2], 8),
+      ),
+      [0x70, 0x11, 1, 0, 1, 0, 0, 0],
+    );
+    expect(
+      openzl.decode(_sentinel([5, 0, 0, 0], 4, [], 8, [6], 8)),
+      _le64(5),
+    );
+    // A sentinel of 2^40.
+    expect(
+      openzl.decode(
+        _sentinel(_le64(0x10000000000), 8, _le64(9), 8,
+            [128, 128, 128, 128, 128, 32], 8),
+      ),
+      _le64(9),
+    );
+  });
+  test('bits past the last transform in the output bitmap are ignored', () {
+    final frame = _graph(
+      [
+        (10, [0], 0, 0),
+        (9, [], 0, 0)
+      ],
+      [
+        [1, 2],
+      ],
+      2,
+      padding: 0x80,
+    );
+    expect(openzl.decode(frame), [1, 2]);
+  });
+  test('a block of over 1024 streams decodes', () {
+    // Three constants, the last written 1024 streams on, then a split of
+    // the 1025 streams after them: 11-bit distances, one across 3 bytes.
+    final frame = _graph(
+      [
+        (44, [1], 0, 0),
+        (44, [1], 0, 0),
+        (44, [1], 1024, 0),
+        (40, [], 0, 1025)
+      ],
+      [
+        [200],
+        for (var k = 0; k < 1024; k++) [k & 255],
+      ],
+      1025,
+    );
+    expect(openzl.decode(frame), [
+      200,
+      for (var k = 1023; k >= 0; k--) k & 255,
+    ]);
   });
   test('tokens of bytes decode', () {
     final frame = _tokens([97, 98], [1, 0, 1], 3, alphabetNode: (10, [0]));

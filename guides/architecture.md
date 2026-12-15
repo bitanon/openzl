@@ -27,7 +27,7 @@ lib/
       transpose.dart  zstd.dart  field_lz.dart  quantize.dart
       bits.dart  fse.dart  huffman.dart  legacy_entropy.dart  tokenize.dart
       range_pack.dart  divide_by.dart  sparse.dart  pivco.dart
-      partition.dart
+      partition.dart  lz.dart  sentinel.dart
     encoding/            the encoder's own steps
       header.dart  block.dart  plan.dart  select.dart  numeric.dart
     decoding/            the decoder's own steps
@@ -87,20 +87,21 @@ early when it cannot beat it.
 Inside `readBlock`:
 
 - `readPayload` (`decoding/nodes.dart`) reads the transform table and
-  the block's streams. The custom and multiple-output flags must be zero,
-  and only the splits may take a variable number of inputs. Each transform reads the streams after those of the
-  one before it and writes one later, unused stream; the stored streams
-  fill the rest, and the last stream is the block.
+  the block's streams. The custom flags must be zero, only muxed lengths
+  may write two streams, and only the splits may take a variable number
+  of inputs. Each transform reads the streams after those of the one
+  before it and writes later, unused streams; the stored streams fill the
+  rest, and the last stream is the block.
 - The block checksum is verified over the compressed bytes before any
   transform runs.
 - `readBlock` then undoes the transforms from first to last. A chain over
   one stored stream updates one stream in place. Otherwise each transform
   receives its inputs in reverse order, as the C library hands them over,
-  and its output goes to its stream. `restoreNode`
-  (`decoding/restore.dart`) and `restoreJoin` (`decoding/join.dart`),
-  for transforms that read several streams, track each stream's kind
-  (serial, numeric or struct) and element width, so a transform only
-  receives the input it can take.
+  and its outputs go to their streams. `restoreNode`
+  (`decoding/restore.dart`), and `restoreJoin` and `restoreMux`
+  (`decoding/join.dart`) for transforms that read several streams, track
+  each stream's kind (serial, numeric or struct) and element width, so a
+  transform only receives the input it can take.
 - Each transform lives in `decoding/transforms.dart` as a `restore...`
   function that checks the version and the private header, then calls the
   algorithm in `algorithms/`.

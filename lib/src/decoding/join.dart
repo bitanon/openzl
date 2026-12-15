@@ -100,6 +100,51 @@ Data restoreJoin(
       id == TransformId.splitNNumeric) {
     return _joinSegments(inputs, id, header, limit, budget);
   }
+  if (id == TransformId.lz) {
+    // The literals, offsets, literal lengths and match lengths.
+    final [literals, offsets, literalLengths, matchLengths] = inputs;
+    if (literals.kind != Kind.serial ||
+        offsets.kind != Kind.numeric ||
+        literalLengths.kind != Kind.numeric ||
+        matchLengths.kind != Kind.numeric) {
+      throw const FormatException('Invalid transform input');
+    }
+    data = restoreLz(
+      literals.bytes,
+      offsets.bytes,
+      offsets.width,
+      literalLengths.bytes,
+      literalLengths.width,
+      matchLengths.bytes,
+      matchLengths.width,
+      header,
+      version,
+      limit,
+    );
+    budget.charge(data.length);
+    return Data(data);
+  }
+  if (id == TransformId.sentinel) {
+    // The values, then the exceptions.
+    final values = inputs[0], exceptions = inputs[1];
+    if (values.kind != Kind.numeric || exceptions.kind != Kind.numeric) {
+      throw const FormatException('Invalid transform input');
+    }
+    width = exceptions.width;
+    data = restoreSentinel(
+      values.bytes,
+      values.width,
+      exceptions.bytes,
+      width,
+      header,
+      version,
+      limit,
+    );
+    budget.charge(data.length);
+    return Data(data)
+      ..kind = Kind.numeric
+      ..width = width;
+  }
   if (id == TransformId.sparseNumbers) {
     // The distances, then the other values.
     final distances = inputs[0], values = inputs[1];
@@ -170,6 +215,33 @@ Data restoreJoin(
   return Data(data)
     ..kind = kind
     ..width = width;
+}
+
+/// Runs the decoder of muxed lengths on its [inputs], the muxed bytes and
+/// the long lengths, and returns its two outputs: the literal lengths and
+/// the match lengths.
+(Data, Data) restoreMux(
+  Node node,
+  List<Data> inputs,
+  int limit,
+  WorkBudget budget,
+) {
+  final muxed = inputs[0], long = inputs[1];
+  if (muxed.kind != Kind.serial || long.kind != Kind.numeric) {
+    throw const FormatException('Invalid transform input');
+  }
+  final width = long.width;
+  final (literals, matches) =
+      restoreMuxLengths(muxed.bytes, long.bytes, width, node.header, limit);
+  budget.charge(2 * literals.length);
+  return (
+    Data(literals)
+      ..kind = Kind.numeric
+      ..width = width,
+    Data(matches)
+      ..kind = Kind.numeric
+      ..width = width,
+  );
 }
 
 // Field LZ reads literal records, 16-bit tokens and three streams of

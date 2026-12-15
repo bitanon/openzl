@@ -10,11 +10,13 @@ import '../algorithms/field_lz.dart';
 import '../algorithms/fse.dart';
 import '../algorithms/huffman.dart';
 import '../algorithms/legacy_entropy.dart';
+import '../algorithms/lz.dart';
 import '../algorithms/lz4.dart';
 import '../algorithms/partition.dart';
 import '../algorithms/pivco.dart';
 import '../algorithms/quantize.dart';
 import '../algorithms/range_pack.dart';
+import '../algorithms/sentinel.dart';
 import '../algorithms/sparse.dart';
 import '../algorithms/tokenize.dart';
 import '../algorithms/transpose.dart';
@@ -449,6 +451,95 @@ Uint8List restoreSparse(
   final count = sparseCount(runs, literals);
   checkOutputSize(count * width, limit);
   return unsparse(runs, values, width, header, count);
+}
+
+/// Undoes the sentinel transform: widens [values], integers of [width]
+/// bytes, to the [outWidth] bytes of [exceptions], each of which replaces
+/// a value equal to the sentinel. [header], if not empty, holds the
+/// sentinel; it defaults to the largest value of [width] bytes.
+Uint8List restoreSentinel(
+  Uint8List values,
+  int width,
+  Uint8List exceptions,
+  int outWidth,
+  Uint8List header,
+  int version,
+  int limit,
+) {
+  if (version < 24) {
+    throw const FormatException('Sentinel requires version 24');
+  }
+  var lo = switch (width) { 1 => 0xff, 2 => 0xffff, _ => 0xffffffff };
+  var hi = width == 8 ? 0xffffffff : 0;
+  if (header.isNotEmpty) {
+    // The C decoder ignores bytes after the sentinel.
+    final (low, high) = ByteReader(header).varint64();
+    if (width < 8 && (high != 0 || low > lo)) {
+      throw const FormatException('Invalid sentinel');
+    }
+    lo = low;
+    hi = high;
+  }
+  if (width > outWidth) {
+    throw const FormatException('Invalid sentinel');
+  }
+  checkOutputSize(values.length ~/ width * outWidth, limit);
+  return unsentinel(values, width, exceptions, outWidth, lo, hi);
+}
+
+/// Undoes LZ: [literals], then [offsets], [literalLengths] and
+/// [matchLengths], integers of [offsetWidth], [literalWidth] and
+/// [matchWidth] bytes, one per sequence. [header] holds the number of
+/// bytes.
+Uint8List restoreLz(
+  Uint8List literals,
+  Uint8List offsets,
+  int offsetWidth,
+  Uint8List literalLengths,
+  int literalWidth,
+  Uint8List matchLengths,
+  int matchWidth,
+  Uint8List header,
+  int version,
+  int limit,
+) {
+  if (version < 24) {
+    throw const FormatException('LZ requires version 24');
+  }
+  final r = ByteReader(header);
+  final size = r.varint();
+  final count = offsets.length ~/ offsetWidth;
+  if (r.pos != header.length ||
+      literalLengths.length ~/ literalWidth != count ||
+      matchLengths.length ~/ matchWidth != count) {
+    throw const FormatException('Invalid LZ sequences');
+  }
+  checkOutputSize(size, limit);
+  return decodeLz(
+    literals,
+    lzValues(offsets, offsetWidth),
+    lzValues(literalLengths, literalWidth),
+    lzValues(matchLengths, matchWidth),
+    size,
+  );
+}
+
+/// Undoes muxed lengths: splits the bytes of [muxed] and the [long]
+/// integers of [width] bytes into literal and match lengths, as
+/// [unmuxLengths] does. [header] holds the split point in its low four
+/// bits and the match length bias in its high four.
+(Uint8List, Uint8List) restoreMuxLengths(
+  Uint8List muxed,
+  Uint8List long,
+  int width,
+  Uint8List header,
+  int limit,
+) {
+  if (header.length != 1 || header[0] & 15 > 8) {
+    throw const FormatException('Invalid muxed lengths header');
+  }
+  checkOutputSize(muxed.length * width, limit);
+  return unmuxLengths(muxed, long, width, header[0] & 15, header[0] >>> 4);
 }
 
 /// Undoes ZigZag on integers of [width] bytes.
