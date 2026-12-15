@@ -1,7 +1,7 @@
 # 0.3.0
 
-A pure Dart Zstandard from `archive`, and faster delta and bit packing on
-the Dart VM.
+A pure Dart Zstandard from `archive`, Dart 3.0 support, faster delta and
+bit packing on the Dart VM, and guides from beginner to contributor.
 
 - 🔧 **Improvements**
   - `OpenZLGraph.zstd` writes smaller frames: 1 MiB of 32-bit counters
@@ -14,24 +14,17 @@ the Dart VM.
   - `OpenZLGraph.zstd` encodes 1 MiB 1.25× to 2× faster and decodes
     counters and random bytes 1.6× to 2.1× faster on the x64 Dart VM (AOT).
     Decoding 1 MiB of repetitive text is about 1.7× slower.
+- 📝 **Documentation**
+  - Thirteen guides in `guides/`, from getting started to contributing.
+    The API reference groups every symbol in three categories, codec and
+    streams, graphs, and untrusted frames, each with its guide as its page.
+  - `example/showcase_example.dart` compares frame sizes with Zstandard and
+    shows how the decoder rejects bad frames. The README shows its output
+    and adds recipes for records, comparing graphs and frames from outside.
 - 📦 **Dependencies**
   - Replace `zstd_neo` with `archive` `^4.7.1` for the Zstandard transform.
     It writes the same frames on the VM and the web.
   - Lower the SDK constraint to `^3.0.0` from `^3.13.5`.
-- 📝 **Documentation**
-  - New guides in `guides/`, from beginner to contributor: getting
-    started, how OpenZL works, choosing a graph, shaping data for
-    compression, streams and files, decoding untrusted frames,
-    interoperability, performance and platforms, architecture,
-    contributing, testing, benchmarking and a vocabulary.
-  - The API reference groups every symbol in three categories, each with
-    its guide as its page: codec and streams, graphs, and untrusted frames.
-  - A new `example/showcase_example.dart` compares frame sizes with
-    Zstandard and shows how the decoder rejects bad frames. The README
-    shows its output, links the guides, and adds recipes for records,
-    comparing graphs and frames from outside.
-  - pub.dev shows two screenshots: the showcase and the codec throughput
-    table.
 
 # 0.2.0
 
