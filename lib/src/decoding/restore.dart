@@ -75,9 +75,7 @@ void _restore(
   if (kind != _inputKind(id)) {
     throw const FormatException('Invalid transform input');
   }
-  if (h.isNotEmpty && _headerless.contains(id)) {
-    throw const FormatException('Unexpected transform header');
-  }
+  // A transform that takes no header ignores one, as the C decoder does.
   switch (id) {
     // Conversions relabel the stream.
     case TransformId.fromStruct:
@@ -189,23 +187,3 @@ Kind _inputKind(int id) => switch (id) {
         Kind.structure,
       _ => Kind.serial,
     };
-
-// Transforms that take no private header.
-const _headerless = {
-  TransformId.toStruct,
-  TransformId.transpose,
-  TransformId.transposeSplit,
-  TransformId.fseCounts,
-  TransformId.splitN,
-  TransformId.splitNStruct,
-  TransformId.splitNNumeric,
-  TransformId.toNum,
-  TransformId.structToNum,
-  TransformId.toNumBigEndian,
-  TransformId.structToNumBigEndian,
-  TransformId.splitByStruct,
-  TransformId.numToStruct,
-  TransformId.zigzag,
-  TransformId.zstd,
-  TransformId.zstdFixed,
-};

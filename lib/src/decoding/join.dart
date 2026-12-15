@@ -166,9 +166,8 @@ Data restoreJoin(
       ..kind = Kind.numeric
       ..width = width;
   }
-  if (header.isNotEmpty) {
-    throw const FormatException('Unexpected transform header');
-  }
+  // The transforms below take no header, and ignore one as the C decoder
+  // does.
   if (id == TransformId.splitByStruct) {
     // One stream of records per field.
     for (final stream in inputs) {
@@ -279,7 +278,7 @@ int _fieldLzWidth(List<Data> inputs) {
 }
 
 // The n-way splits join their segments, of one kind and width. With no
-// segments, the header gives the width.
+// segments, the header gives the width; otherwise it is ignored.
 Data _joinSegments(
   List<Data> inputs,
   int id,
@@ -301,9 +300,6 @@ Data _joinSegments(
     return Data(Uint8List(0))
       ..kind = kind
       ..width = width;
-  }
-  if (header.isNotEmpty) {
-    throw const FormatException('Unexpected transform header');
   }
   final width = inputs[0].width;
   for (final stream in inputs) {

@@ -34,6 +34,9 @@ and struct split decoding, and blocks that store several streams.
     version 21), so frames of Meta's split-by-struct graphs and
     `ZL_Node_convertSerialToNumBE` decode.
 - 🔧 **Improvements**
+  - A transform that takes no private header, such as a conversion, ZigZag
+    or a split, ignores one as Meta's C library does, instead of rejecting
+    the frame.
   - A decoded stream between transforms may exceed the remaining output
     limit by 64 KiB: a small block may hold a table of 256 Huffman
     weights, and the C library decodes such frames.

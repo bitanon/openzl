@@ -571,7 +571,6 @@ void main() {
       (_quantize([9], [0]), 'Truncated quantized bits'),
       (_quantize([0, 0], [], width: 2), 'Invalid transform input'),
       (_quantize([0, 0], []), 'OpenZL output exceeds limit'),
-      (_quantize([0], [], header: [0]), 'Unexpected transform header'),
       (
         _graph(
           [(30, [], 0, 0)],
@@ -604,18 +603,6 @@ void main() {
           2,
         ),
         'Invalid transform input',
-      ),
-      (
-        _graph(
-          [
-            (4, [0], 0, 1)
-          ],
-          [
-            [1],
-          ],
-          1,
-        ),
-        'Unexpected transform header',
       ),
       (_graph([(30, [], 0, 2)], [], 2), 'Unsupported block layout'),
       (_graph([(4, [], 0, 0)], [], 1), 'Invalid transform input'),
@@ -762,19 +749,6 @@ void main() {
       (
         _graph(
           [
-            (40, [0], 0, 2)
-          ],
-          [
-            [1],
-            [2],
-          ],
-          2,
-        ),
-        'Unexpected transform header',
-      ),
-      (
-        _graph(
-          [
             (10, [0], 1, 0),
             (40, [], 0, 2)
           ],
@@ -821,7 +795,7 @@ void main() {
       (_block(6, [1], [1]), 'Expected serial output'),
       (_block(6, [2], [1]), 'Invalid element width'),
       (_block(10, [4], []), 'Invalid numeric width'),
-      (_block(22, [1], []), 'Unexpected transform header'),
+      (_block(22, [1], []), 'Truncated OpenZL frame'),
       (_block(44, [0], [1]), 'Invalid transform parameter'),
       (_block(44, [1], []), 'Invalid constant'),
       (_block(44, [17], [0]), 'OpenZL output exceeds limit'),
@@ -1134,17 +1108,6 @@ void main() {
       ),
       (_graph([(41, [], 0, 0)], [], 0), 'Invalid transform input'),
       (
-        _struct(
-            [
-              [1],
-              [2]
-            ],
-            [1, 1],
-            2,
-            header: [0]),
-        'Unexpected transform header',
-      ),
-      (
         _struct([List.filled(40000, 0), List.filled(40000, 0)], [1, 1], 3),
         'OpenZL output exceeds limit',
       ),
@@ -1176,16 +1139,6 @@ void main() {
         'Big-endian integers require version 21',
       ),
       (_frame([(14, [])], [1], 1), 'Invalid transform input'),
-      (
-        _frame([
-          (10, [1]),
-          (14, [0])
-        ], [
-          1,
-          2
-        ], 2),
-        'Unexpected transform header',
-      ),
       (
         _frame([
           (10, [1]),
@@ -1719,6 +1672,156 @@ void main() {
       text('ababab'),
     );
   });
+  test('a transform that takes no header ignores one, as C does', () {
+    final cases = <(Uint8List, List<int>)>[
+      (
+        _frame([
+          (10, [1]),
+          (9, [0])
+        ], [
+          1,
+          2
+        ], 2),
+        [1, 2]
+      ),
+      (
+        _frame([
+          (6, [1]),
+          (5, [0])
+        ], [
+          1,
+          2
+        ], 2),
+        [1, 2]
+      ),
+      (
+        _frame([
+          (10, [0]),
+          (7, [0]),
+          (5, [])
+        ], [
+          1,
+          2
+        ], 2),
+        [1, 2]
+      ),
+      (
+        _frame([
+          (6, [1]),
+          (8, [0]),
+          (9, [])
+        ], [
+          1,
+          2
+        ], 2),
+        [1, 2]
+      ),
+      (
+        _frame([
+          (10, [1]),
+          (13, [0]),
+          (5, [])
+        ], [
+          1,
+          2
+        ], 2),
+        [2, 1]
+      ),
+      (
+        _frame([
+          (10, [1]),
+          (14, [0])
+        ], [
+          1,
+          2
+        ], 2),
+        [2, 1]
+      ),
+      (
+        _frame([
+          (6, [2]),
+          (2, [0]),
+          (5, [])
+        ], [
+          1,
+          2,
+          3,
+          4
+        ], 4),
+        [1, 3, 2, 4]
+      ),
+      (
+        _frame([
+          (10, [1]),
+          (3, [0]),
+          (9, [])
+        ], [
+          2,
+          0,
+          3,
+          0
+        ], 4),
+        [1, 0, 0xfe, 0xff],
+      ),
+      (_quantize([0], [], header: [0]), [1, 0, 0, 0]),
+      (
+        _graph([
+          (4, [0], 0, 2),
+          (5, [], 0, 0)
+        ], [
+          [1],
+          [2],
+        ], 2),
+        [2, 1],
+      ),
+      (
+        _graph([
+          (30, [0], 0, 0),
+          (5, [], 0, 0)
+        ], [
+          [1],
+          [2],
+        ], 2),
+        [2, 1],
+      ),
+      (
+        _graph([
+          (40, [0], 0, 2)
+        ], [
+          [1],
+          [2],
+        ], 2),
+        [2, 1],
+      ),
+      (
+        _struct(
+            [
+              [1],
+              [2],
+            ],
+            [1, 1],
+            2,
+            header: [0]),
+        [1, 2],
+      ),
+      (
+        _graph([
+          (10, [0], 1, 0),
+          (10, [1], 1, 0),
+          (37, [0], 0, 0),
+          (9, [], 0, 0),
+        ], [
+          [0, 1],
+          [1, 0, 2, 0],
+        ], 4),
+        [1, 0, 2, 0],
+      ),
+    ];
+    for (final (frame, out) in cases) {
+      expect(openzl.decode(frame), out);
+    }
+  });
+
   test('split by struct decodes', () {
     expect(
       openzl.decode(_struct([
