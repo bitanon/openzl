@@ -413,22 +413,22 @@ Each cell shows **encode / decode** for one 1 MiB block. Bold marks the highest 
 
 | Graph       |                Text |            Counters |              Random |
 | :---------- | ------------------: | ------------------: | ------------------: |
-| `auto`      |      697.9 / 3183.6 |     1330.5 / 1412.9 |      823.6 / 2212.7 |
-| `store`     | **1632.9** / 2168.1 | **1600.8** / 2169.0 | **1621.0** / 2226.6 |
-| `bitpack`   |       341.5 / 505.3 | 1574.8 / **2297.2** |     1596.0 / 2347.8 |
-| `delta32`   |      1172.6 / 831.6 |      1207.7 / 698.3 |      1180.3 / 817.2 |
-| `transpose` |       422.3 / 713.5 |       475.1 / 640.7 |       458.0 / 752.2 |
-| `lz4`       | 1114.0 / **3183.7** |      929.9 / 1615.3 |  797.0 / **2354.3** |
-| `zstd`      |     1367.4 / 1911.8 |       259.2 / 469.9 |      621.3 / 1534.8 |
+| `auto`      |  687.4 / **3058.0** |     1262.9 / 1403.5 |      773.9 / 2077.7 |
+| `store`     | **1535.2** / 2110.0 | **1522.0** / 2118.2 | **1535.4** / 2084.5 |
+| `bitpack`   |       326.6 / 448.8 | 1504.8 / **2217.0** | 1526.3 / **2200.1** |
+| `delta32`   |      1111.6 / 798.7 |      1115.1 / 664.1 |      1132.0 / 765.0 |
+| `transpose` |       411.1 / 713.6 |       464.9 / 649.9 |       433.9 / 745.5 |
+| `lz4`       |     1093.3 / 2978.8 |      886.3 / 1540.0 |      755.0 / 2188.7 |
+| `zstd`      |     1301.1 / 1821.4 |       251.5 / 461.2 |      605.7 / 1436.8 |
 
 <details>
 <summary>Default graph · encode / decode time per call by size</summary>
 
-| Input |                  Text |             Counters |               Random |
-| :---- | --------------------: | -------------------: | -------------------: |
-| 32 B  | 967.07 ns / 237.47 ns |  1.82 µs / 426.03 ns | 784.1 ns / 237.22 ns |
-| 1 KiB |   2.77 µs / 789.96 ns |     3.92 µs / 1.5 µs |  3.16 µs / 998.74 ns |
-| 1 MiB |   1.43 ms / 314.11 µs | 751.6 µs / 707.77 µs |  1.21 ms / 451.93 µs |
+| Input |                Text |            Counters |                Random |
+| :---- | ------------------: | ------------------: | --------------------: |
+| 32 B  |    1 µs / 239.44 ns | 1.91 µs / 405.31 ns | 825.51 ns / 239.61 ns |
+| 1 KiB |    2.91 µs / 785 ns |    4.06 µs / 1.5 µs |   3.28 µs / 996.49 ns |
+| 1 MiB | 1.45 ms / 327.01 µs | 791.8 µs / 712.5 µs |    1.29 ms / 481.3 µs |
 
 </details>
 
@@ -455,24 +455,24 @@ Each codec receives the same 1 MiB input and decodes its own frame. Bars scale t
 
 | Input        | Codec       |        Encode (MiB/s) |        Decode (MiB/s) |
 | :----------- | :---------- | --------------------: | --------------------: |
-| **Text**     | OpenZL auto |      697.9 `█████▍··` | **3183.6** `████████` |
-|              | Zstandard   | **1027.8** `████████` |      890.4 `██▎·····` |
-|              | gzip        |      311.5 `██▍·····` |     1635.5 `████▏···` |
-|              | zlib        |      311.0 `██▍·····` |     1696.0 `████▎···` |
-| **Counters** | OpenZL auto | **1330.5** `████████` | **1412.9** `████████` |
-|              | Zstandard   |      274.5 `█▋······` |      403.1 `██▎·····` |
-|              | gzip        |       67.2 `▍·······` |      382.9 `██▏·····` |
-|              | zlib        |       67.2 `▍·······` |      385.4 `██▏·····` |
-| **Random**   | OpenZL auto |      823.6 `███████▎` | **2212.7** `████████` |
-|              | Zstandard   |  **908.3** `████████` |     1077.5 `███▉····` |
-|              | gzip        |       64.4 `▋·······` |     1539.5 `█████▋··` |
-|              | zlib        |       64.4 `▋·······` |     1613.6 `█████▉··` |
+| **Text**     | OpenZL auto |      687.4 `█████▊··` | **3058.0** `████████` |
+|              | Zstandard   |  **955.9** `████████` |      837.4 `██▎·····` |
+|              | gzip        |      300.3 `██▌·····` |     1565.2 `████▏···` |
+|              | zlib        |      302.2 `██▌·····` |     1675.4 `████▍···` |
+| **Counters** | OpenZL auto | **1262.9** `████████` | **1403.5** `████████` |
+|              | Zstandard   |      268.5 `█▊······` |      384.4 `██▎·····` |
+|              | gzip        |       65.3 `▍·······` |      372.3 `██▏·····` |
+|              | zlib        |       65.1 `▍·······` |      373.3 `██▏·····` |
+| **Random**   | OpenZL auto |      773.9 `███████▎` | **2077.7** `████████` |
+|              | Zstandard   |  **860.9** `████████` |     1006.5 `███▉····` |
+|              | gzip        |       62.4 `▋·······` |     1367.9 `█████▎··` |
+|              | zlib        |       62.4 `▋·······` |     1461.1 `█████▋··` |
 
 **Inputs** · Repeated sensor text, consecutive little-endian 32-bit integers and pseudorandom bytes (seed 421).
 
 **Settings** · OpenZL uses checksums and 4-byte records. Standalone Zstandard uses `archive` level 3 without a checksum. gzip and zlib use the `dart:io` defaults.
 
-> Measured on 16 logical processors; windows "Windows 10 Pro for Workstations" 10.0 (Build 19045); Dart 3.14.3 (stable) (Tue Dec 8 00:01:08 2026 -0800) on "windows_x64", AOT; peak memory 145 MiB
+> Measured on 16 logical processors; windows "Windows 10 Pro for Workstations" 10.0 (Build 19045); Dart 3.14.3 (stable) (Tue Dec 8 00:01:08 2026 -0800) on "windows_x64", AOT; peak memory 154 MiB
 
 <!-- end BENCHMARK.md -->
 
