@@ -5,12 +5,15 @@ import 'dart:typed_data';
 
 import '../algorithms/constant.dart';
 import '../algorithms/delta.dart';
+import '../algorithms/divide_by.dart';
 import '../algorithms/field_lz.dart';
 import '../algorithms/fse.dart';
 import '../algorithms/huffman.dart';
 import '../algorithms/legacy_entropy.dart';
 import '../algorithms/lz4.dart';
 import '../algorithms/quantize.dart';
+import '../algorithms/range_pack.dart';
+import '../algorithms/sparse.dart';
 import '../algorithms/tokenize.dart';
 import '../algorithms/transpose.dart';
 import '../algorithms/unpack.dart';
@@ -307,22 +310,91 @@ Uint8List restoreDelta(
   int limit,
 ) {
   final first = version >= 13 && (header.isNotEmpty || data.isNotEmpty);
-  if (width > 4 || header.length != (first ? width : 0)) {
-    throw const FormatException(
-      'Unsupported numeric transform width or header',
-    );
+  if (header.length != (first ? width : 0)) {
+    throw const FormatException('Invalid delta header');
   }
   checkOutputSize(data.length + header.length, limit);
   return undoDelta(data, width, header);
 }
 
+/// Undoes range packing of [data], integers of [width] bytes. [header]
+/// holds the original width, then the minimum, little-endian in as many
+/// bytes, if not zero. Returns the bytes and their width.
+(Uint8List, int) restoreRangePack(
+  Uint8List data,
+  int width,
+  Uint8List header,
+  int limit,
+) {
+  final target = header.isEmpty ? 0 : header[0];
+  if (target < width ||
+      target & (target - 1) != 0 ||
+      target > 8 ||
+      (header.length > 1 && header.length != target + 1)) {
+    throw const FormatException('Invalid range pack header');
+  }
+  var lo = 0, hi = 0;
+  for (var i = header.length - 1; i > 0; i--) {
+    if (i > 4) {
+      hi = hi * 256 + header[i];
+    } else {
+      lo = lo * 256 + header[i];
+    }
+  }
+  checkOutputSize(data.length ~/ width * target, limit);
+  return (unpackRange(data, width, target, lo, hi), target);
+}
+
+/// Undoes division of [data], integers of [width] bytes, by the divisor
+/// in [header], a varint of up to 64 bits.
+Uint8List restoreDivideBy(
+  Uint8List data,
+  int width,
+  Uint8List header,
+  int version,
+  int limit,
+) {
+  if (version < 16) {
+    throw const FormatException('Divide-by requires version 16');
+  }
+  if (header.isEmpty) {
+    throw const FormatException('Invalid divisor');
+  }
+  // The C decoder ignores bytes after the divisor.
+  final (lo, hi) = ByteReader(header).varint64();
+  checkOutputSize(data.length, limit);
+  return multiplyBack(data, width, lo, hi);
+}
+
+/// Undoes sparse coding: [distances], integers of [distanceWidth] bytes,
+/// and [values], of [width] bytes. [header] holds the low bytes of the
+/// repeated value.
+Uint8List restoreSparse(
+  Uint8List distances,
+  int distanceWidth,
+  Uint8List values,
+  int width,
+  Uint8List header,
+  int version,
+  int limit,
+) {
+  if (version < 26) {
+    throw const FormatException('Sparse numbers require version 26');
+  }
+  final runs = sparseDistances(distances, distanceWidth);
+  final literals = values.length ~/ width;
+  if (distanceWidth == 8 ||
+      header.length > width ||
+      (runs.length != literals && runs.length != literals + 1)) {
+    throw const FormatException('Invalid sparse numbers');
+  }
+  final count = sparseCount(runs, literals);
+  checkOutputSize(count * width, limit);
+  return unsparse(runs, values, width, header, count);
+}
+
 /// Undoes ZigZag on integers of [width] bytes.
 Uint8List restoreZigzag(Uint8List data, int width, int limit) {
-  if (width > 4) {
-    throw const FormatException(
-      'Unsupported numeric transform width or header',
-    );
-  }
   checkOutputSize(data.length, limit);
   return undoZigzag(data, width);
 }

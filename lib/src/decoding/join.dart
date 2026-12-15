@@ -71,6 +71,27 @@ Data restoreJoin(
       id == TransformId.splitNNumeric) {
     return _joinSegments(inputs, id, header, limit, budget);
   }
+  if (id == TransformId.sparseNumbers) {
+    // The distances, then the other values.
+    final distances = inputs[0], values = inputs[1];
+    if (distances.kind != Kind.numeric || values.kind != Kind.numeric) {
+      throw const FormatException('Invalid transform input');
+    }
+    width = values.width;
+    data = restoreSparse(
+      distances.bytes,
+      distances.width,
+      values.bytes,
+      width,
+      header,
+      version,
+      limit,
+    );
+    budget.charge(data.length);
+    return Data(data)
+      ..kind = Kind.numeric
+      ..width = width;
+  }
   if (header.isNotEmpty) {
     throw const FormatException('Unexpected transform header');
   }

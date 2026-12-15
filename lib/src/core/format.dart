@@ -98,6 +98,10 @@ abstract final class TransformId {
   /// Splits 8-byte records into one stream per byte position.
   static const transposeSplit8 = 32;
 
+  /// Narrows integers to the fewest bytes their range needs, less its
+  /// minimum; its header is the original width, then the minimum if any.
+  static const rangePack = 35;
+
   /// Replaces fixed-width records with their index in an alphabet of the
   /// records present.
   static const tokenize = 36;
@@ -137,6 +141,15 @@ abstract final class TransformId {
   /// Writes FSE normalized counts compactly, as Zstandard does.
   static const fseCounts = 52;
 
+  /// Divides integers by a common divisor, from version 16; its header is
+  /// the divisor.
+  static const divideBy = 53;
+
   /// Compresses serial bytes with LZ4; its header is the original size.
   static const lz4 = 62;
+
+  /// Writes integers that mostly repeat one value as the distances between
+  /// the others and the others, from version 26; its header holds the
+  /// repeated value.
+  static const sparseNumbers = 66;
 }

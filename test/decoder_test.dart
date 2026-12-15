@@ -251,6 +251,47 @@ Uint8List _tokens(
       size,
     );
 
+// Transform [id] with [header] on the integers of [width] bytes stored in
+// [data], decoding to [size] bytes.
+Uint8List _numeric(
+  int id,
+  List<int> header,
+  int width,
+  List<int> data,
+  int size,
+) =>
+    _graph(
+      [
+        (10, [width.bitLength - 1], 0, 0),
+        (id, header, 0, 0),
+        (9, [], 0, 0),
+      ],
+      [data],
+      size,
+    );
+
+// Sparse numbers: the [values], integers of [width] bytes, after runs of
+// the repeated value in [header] as long as the [distances], integers of
+// [distanceWidth] bytes.
+Uint8List _sparse(
+  List<int> distances,
+  int distanceWidth,
+  List<int> values,
+  int width,
+  List<int> header,
+  int size,
+) =>
+    _graph(
+      [
+        (10, [width.bitLength - 1], 1, 0),
+        (10, [distanceWidth.bitLength - 1], 1, 0),
+        (66, header, 0, 0),
+        (9, [], 0, 0),
+      ],
+      [values, distances],
+      size,
+    );
+
 // Transform [id] of two stored streams, the second its first input.
 Uint8List _join(int id, List<int> second, List<int> first, int size) =>
     _graph([(id, [], 0, 0)], [second, first], size);
@@ -276,6 +317,9 @@ Uint8List _old(
 const _wide = [0, 2];
 
 List<int> _le32(int n) => [for (var i = 0; i < 32; i += 8) (n >>> i) & 255];
+
+// A 64-bit integer of [lo] and [hi] 32 bits, little-endian.
+List<int> _u64(int lo, int hi) => [..._le32(lo), ..._le32(hi)];
 
 List<int> _varint(int n) {
   final out = <int>[];
@@ -625,7 +669,7 @@ void main() {
       ),
       (
         fromHex('dca5b1d70001190501009c41200105010200000000028103000000aa0200'),
-        'Unsupported numeric transform width or header',
+        'Invalid delta header',
       ),
       // The entropy format of versions before 15. Huffman and FSE blocks
       // start with 16 bits: the type, then 5 bits of the decoded size and 4
@@ -702,6 +746,37 @@ void main() {
       (
         _old(16, [0x0a, 97], 1, version: 15),
         'Unsupported OpenZL transform 16',
+      ),
+      // Divide-by: the divisor, a varint, must leave every product in range.
+      (_numeric(53, [], 1, [1], 1), 'Invalid divisor'),
+      (_numeric(53, [0], 1, [1], 1), 'Invalid divisor'),
+      (_numeric(53, [0x80, 0x02], 1, [1], 1), 'Invalid divisor'),
+      (_numeric(53, [2], 1, [128], 1), 'Invalid quotient'),
+      (
+        _numeric(53, [0x80, 0x80, 0x80, 0x80, 0x10], 8, _u64(0, 1), 8),
+        'Invalid quotient',
+      ),
+      (
+        _numeric(53, [0x82, 0x80, 0x80, 0x80, 0x10], 8, _u64(-1, 0), 8),
+        'Invalid quotient',
+      ),
+      (
+        _numeric(53, [...List.filled(10, 0xff), 1], 8, _u64(1, 0), 8),
+        'Oversized varint',
+      ),
+      // Range packing: the original width, then the minimum in as many bytes.
+      (_numeric(35, [], 1, [1], 1), 'Invalid range pack header'),
+      (_numeric(35, [1], 2, [1, 0], 1), 'Invalid range pack header'),
+      (_numeric(35, [3], 1, [1], 3), 'Invalid range pack header'),
+      (_numeric(35, [16], 1, [1], 16), 'Invalid range pack header'),
+      (_numeric(35, [8, 1], 1, [1], 8), 'Invalid range pack header'),
+      // Sparse numbers: one distance per value, and perhaps one more.
+      (_sparse([1, 1, 1], 1, [5], 1, [], 4), 'Invalid sparse numbers'),
+      (_sparse([1], 1, [5], 1, [7, 7], 2), 'Invalid sparse numbers'),
+      (_sparse(_u64(1, 0), 8, [5], 1, [], 2), 'Invalid sparse numbers'),
+      (
+        _sparse([255, 255, 255, 255], 4, [], 1, [], 1),
+        'OpenZL output exceeds limit',
       ),
     ];
     for (final (i, (data, message)) in cases.indexed) {
@@ -932,6 +1007,86 @@ void main() {
     expect(
       openzl.decode(_old(16, [0x85, 1, ...blocks], 16)),
       'abcdefghijklmnop'.codeUnits,
+    );
+  });
+  test('integers of the numeric transformer graph decode', () {
+    // 64-bit ZigZag: 3, 2^32 and 2^32 + 1 become -2, 2^31 and -2^31 - 1.
+    expect(
+      openzl.decode(
+        _numeric(3, [], 8, [..._u64(3, 0), ..._u64(0, 1), ..._u64(1, 1)], 24),
+      ),
+      [..._u64(-2, -1), ..._u64(0x80000000, 0), ..._u64(0x7fffffff, -1)],
+    );
+    // Divide-by at each width, with divisors of 2^32 + 5 and 2^35 + 1.
+    expect(openzl.decode(_numeric(53, [3], 1, [1, 2, 85], 3)), [3, 6, 255]);
+    expect(
+      openzl.decode(
+        _numeric(53, [0x80, 0x80, 4], 4, [..._le32(1), ..._le32(65535)], 8),
+      ),
+      [..._le32(65536), ..._le32(0xffff0000)],
+    );
+    expect(
+      openzl.decode(
+        _numeric(53, [0x85, 0x80, 0x80, 0x80, 0x10], 8, _u64(3, 0), 8),
+      ),
+      _u64(15, 3),
+    );
+    expect(
+      openzl.decode(
+        _numeric(53, [0x81, 0x80, 0x80, 0x80, 0x80, 1], 8, _u64(2, 0), 8),
+      ),
+      _u64(2, 16),
+    );
+    // A tenth varint byte gives only bit 63, as in the C library.
+    expect(
+      openzl.decode(
+        _numeric(53, [...List.filled(9, 0xff), 0x7f], 8, _u64(1, 0), 8),
+      ),
+      _u64(-1, -1),
+    );
+    // Range packing: widened, plus a minimum whose sum may carry.
+    final min = [8, ..._u64(0xffffff80, 1)];
+    expect(
+      openzl.decode(_numeric(35, min, 1, [1, 255], 16)),
+      [..._u64(0xffffff81, 1), ..._u64(0x7f, 2)],
+    );
+    expect(
+      openzl.decode(_numeric(35, [8], 2, [0x34, 0x12], 8)),
+      _u64(0x1234, 0),
+    );
+    expect(
+      openzl.decode(_numeric(35, [8, ..._u64(1, 0)], 8, _u64(-1, 0), 8)),
+      _u64(0, 1),
+    );
+    expect(
+      openzl.decode(_numeric(35, [8, ..._u64(2, 0)], 4, _le32(-1), 8)),
+      _u64(1, 1),
+    );
+    expect(
+      openzl.decode(_numeric(35, [2, 0xf0, 0xff], 1, [0x20], 2)),
+      [0x10, 0],
+    );
+    expect(
+      openzl.decode(_numeric(35, [4], 2, [0x34, 0x12], 4)),
+      [0x34, 0x12, 0, 0],
+    );
+    expect(
+      openzl.decode(_numeric(35, [4], 4, [1, 2, 3, 4], 4)),
+      [1, 2, 3, 4],
+    );
+    // Sparse numbers: runs of 7 around a value, runs of zero, and a final
+    // run of a 64-bit value whose header holds its two low bytes.
+    expect(
+      openzl.decode(_sparse([2, 0, 3, 0], 2, [0x34, 0x12], 2, [7], 12)),
+      [7, 0, 7, 0, 0x34, 0x12, 7, 0, 7, 0, 7, 0],
+    );
+    expect(
+      openzl.decode(_sparse([..._le32(1), ..._le32(0)], 4, [5, 6], 1, [], 3)),
+      [0, 5, 6],
+    );
+    expect(
+      openzl.decode(_sparse([5], 1, [], 8, [1, 2], 40)),
+      [for (var i = 0; i < 5; i++) ..._u64(0x0201, 0)],
     );
   });
   test('tokens of bytes decode', () {

@@ -71,6 +71,29 @@ final class ByteReader {
     }
   }
 
+  /// Reads an unsigned varint of at most ten bytes as its low and high 32
+  /// bits, which stay exact on JS. As in the C library, bits past the 64th
+  /// are dropped.
+  (int, int) varint64() {
+    var lo = 0, hi = 0;
+    for (var shift = 0;; shift += 7) {
+      final b = byte(), v = b & 127;
+      if (shift < 32) {
+        lo = (lo | v << shift) & 0xffffffff;
+        if (shift > 25) {
+          hi = v >>> (32 - shift);
+        }
+      } else if (shift > 63) {
+        throw const FormatException('Oversized varint');
+      } else {
+        hi = (hi | v << (shift - 32)) & 0xffffffff;
+      }
+      if (b < 128) {
+        return (lo, hi);
+      }
+    }
+  }
+
   /// Reads [count] bytes that must be zero: flags of graph features this
   /// decoder does not support.
   void zeros(int count) {

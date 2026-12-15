@@ -28,16 +28,18 @@ The decoder reads versions 8 to 28, when the frame has:
 - at most 64 transforms per block, each restoring one stream: a chain over
   one stored stream, or graphs that join streams, each stored or restored
   by the transforms below;
-- only these standard transforms: constant, bit packing, delta up to 32
-  bits, ZigZag, transpose, transpose split, n-way split, the little-endian
-  numeric and struct conversions, LZ4, Zstandard, Field LZ, the
-  quantization of offsets and lengths, tokenization, flatpack, and Huffman
-  and FSE: standard transforms 15 to 17 up to version 14, and the
-  transforms that replaced them from version 15.
+- only these standard transforms: constant, bit packing, delta and ZigZag
+  up to 64 bits, range packing, divide-by, sparse numbers, transpose,
+  transpose split, n-way split, the little-endian numeric and struct
+  conversions, LZ4, Zstandard, Field LZ, the quantization of offsets and
+  lengths, tokenization, flatpack, and Huffman and FSE: standard transforms
+  15 to 17 up to version 14, and the transforms that replaced them from
+  version 15.
 
 In C terms, frames made with `ZL_GRAPH_STORE`, `ZL_GRAPH_CONSTANT`,
 `ZL_GRAPH_BITPACK`, `ZL_GRAPH_LZ4`, `ZL_GRAPH_ZSTD`, `ZL_GRAPH_HUFFMAN`,
-`ZL_GRAPH_FSE`, `ZL_GRAPH_FIELD_LZ`, pipelines of
+`ZL_GRAPH_FSE`, `ZL_GRAPH_FIELD_LZ`, `ZL_GRAPH_TRANSFORMER_NUMERIC` on
+16, 32 or 64-bit integers, pipelines of
 `ZL_NODE_INTERPRET_AS_LE32`, `ZL_NODE_DELTA_INT` and `ZL_NODE_ZIGZAG`
 ending in bit packing or a constant, `ZL_NODE_TRANSPOSE_SPLIT`,
 `ZL_NODE_QUANTIZE_OFFSETS` and `ZL_NODE_QUANTIZE_LENGTHS`, tokenize and
@@ -52,6 +54,9 @@ Frames that use any of these raise `FormatException: Unsupported ...` or a
 similar message:
 
 - other transforms that split a stream into several, such as dispatch;
+- the LZ, PIVCO Huffman and partition codecs (standard transforms 18, 19,
+  64, 65 and 67), which `ZL_GRAPH_LZ`, `ZL_GRAPH_HUFFMAN_PIVCO` and
+  `ZL_GRAPH_PARTITION_BITPACK` write;
 - custom transforms and trained dictionaries;
 - several inputs, or typed inputs, in one frame;
 - frames without a stated content size.
@@ -66,7 +71,7 @@ frames must be read by Dart.
 Expected bytes always come from the C library, never from this package's
 own output:
 
-- **Reference frames.** 68 frames written by the C library, in 14 format
+- **Reference frames.** 75 frames written by the C library, in 14 format
   versions from 8 to 28, with and without checksums, are fixtures in the
   tests. Each decodes to its original bytes, and the encoder reproduces 7
   of them byte for byte.

@@ -37,7 +37,8 @@ int inputCount(int id) => switch (id) {
       TransformId.huffmanStruct ||
       TransformId.flatpack ||
       TransformId.tokenize ||
-      TransformId.tokenizeNumeric =>
+      TransformId.tokenizeNumeric ||
+      TransformId.sparseNumbers =>
         2,
       TransformId.transposeSplit2 => 2,
       TransformId.transposeSplit4 => 4,

@@ -115,6 +115,13 @@ static ZL_GraphID build(ZL_Compressor* c) {
                     ZL_NODE_INTERPRET_AS_LE32, parts);
             return records(c, 4, parts);
         }
+        case 28: case 29: case 30: {
+            // The numeric transformer graph on 16, 32 or 64-bit integers.
+            ZL_NodeID const nodes[] = { ZL_NODE_INTERPRET_AS_LE16,
+                    ZL_NODE_INTERPRET_AS_LE32, ZL_NODE_INTERPRET_AS_LE64 };
+            return ZL_Compressor_registerStaticGraph_fromNode1o(c,
+                    nodes[graph - 28], ZL_GRAPH_TRANSFORMER_NUMERIC);
+        }
         default: return ZL_GRAPH_COMPRESS_GENERIC;
     }
 }

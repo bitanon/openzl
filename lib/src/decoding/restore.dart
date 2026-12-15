@@ -130,6 +130,10 @@ void _restore(
       data = restoreDelta(data, h, width, version, limit);
     case TransformId.zigzag:
       data = restoreZigzag(data, width, limit);
+    case TransformId.rangePack:
+      (data, width) = restoreRangePack(data, width, h, limit);
+    case TransformId.divideBy:
+      data = restoreDivideBy(data, width, h, version, limit);
     case TransformId.legacyFse ||
           TransformId.legacyHuffman ||
           TransformId.legacyHuffmanStruct:
@@ -153,6 +157,8 @@ void _restore(
 Kind _inputKind(int id) => switch (id) {
       TransformId.zigzag ||
       TransformId.delta ||
+      TransformId.rangePack ||
+      TransformId.divideBy ||
       TransformId.toNum ||
       TransformId.structToNum ||
       TransformId.splitNNumeric =>

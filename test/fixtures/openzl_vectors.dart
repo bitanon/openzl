@@ -567,6 +567,66 @@ final openzlVectors = [
     'c8a5b1d7a00f0000080603008aa2189087154f0000000001006666400004040804032602020202d00f96070000170000001b000000280000007f00c303b2020000130111020f030c0309020501000d1e0c1a0b160a000700040001061907160713060f050a031bffe8c5adbc14ff',
     null
   ),
+  // Graphs 28 to 30: Meta's numeric transformer graph on 16, 32 and 64-bit
+  // integers, which picks divide-by, sparse numbers with a repeated zero or
+  // seven, range packing and 64-bit delta: standard transforms 53, 66, 35
+  // and 1.
+  (
+    28,
+    28,
+    3,
+    _ints(2, 16, (i) => BigInt.from(i * 31 % 50 * 60)),
+    'dca5b1d70301212b0401009c5a020300000000000c453cc0c7ac58414670a7a4d6203e075dfd0868bc773200',
+    null,
+  ),
+  (
+    29,
+    28,
+    3,
+    _ints(4, 16, (i) => BigInt.from(i % 13 == 5 ? i * 7 + 1 : 0)),
+    'dca5b1d7030141fd0502000a853001030000000009000402020024000000050a9f335493553bccd700',
+    null,
+  ),
+  (
+    28,
+    28,
+    3,
+    _ints(2, 64, (i) => BigInt.from(i % 11 == 3 ? i * 5 + 100 : 7)),
+    'dca5b1d703018101260703000a8550514a000b000000000011110006070e000001010203040506030a0a0a0a0a0507007300aa00e10018014f018601c8e84f09c64759a100',
+    null,
+  ),
+  (
+    29,
+    28,
+    3,
+    _ints(4, 64, (i) => BigInt.from(1000000 + i * 37 % 200)),
+    'dca5b1d703018102dc0401008a510203000400000040000440420f0000254a6f94b9163b6085aa072c51769bc01d42678cb10e33587da2c724496e93b8153a5f84a9062b50759abf1c41668bb00d32577ca1c623486d92b714395e83d56c2943ee8ae57600',
+    null,
+  ),
+  (
+    30,
+    28,
+    3,
+    _ints(8, 16, (i) => _big + BigInt.from(i * 7 % 50 * 1000000000)),
+    'dca5b1d703018101260401009c5a020300040000003ede8094ebdc0340c333e9a3e199b4d3f04cba6a7826cd353c931e1b9e49ab0dcfa4e38667d246c333e9a6e19934d5f04c7a6b78262d363c934e1b9e49c30dcfa48b8667d27e73103e22d2d85e00',
+    null,
+  ),
+  (
+    30,
+    28,
+    3,
+    _ints(8, 16, (i) => _big + BigInt.from(i * 1000000007 + i * 13 % 17)),
+    'dca5b1d703018101260602001c4e2990000b0100070000090002080001dd0080900c268a7e18ee6e14ca9afb80b2e60ec07d488d5d9f542c00',
+    null,
+  ),
+  (
+    30,
+    28,
+    3,
+    _ints(8, 64, (i) => BigInt.from(i * 31 % 50 * 60)),
+    'dca5b1d7030181047b0501009cda2801070000000000000030453c08c0c7ac58414670a7a4d6203eee869c5400366c669452ec2dea458cd0cb256825844eab1de6047ccc8a156404774a6a0d7c95b1fbcdb9ecb500',
+    null,
+  ),
 ];
 
 /// 1, 2, 3, 7, 100, 2^16, 4e9, 2^32-1, 2^31, 17, 16 and 15, as
@@ -613,3 +673,18 @@ final _tokens = [for (var i = 0; i < 40; i++) _le16(i % 3 * 1000)].join();
 
 /// 1 to 6 as little-endian 32-bit integers.
 const _counts = '010000000200000003000000040000000500000006000000';
+
+/// [count] little-endian integers of [width] bytes, [value] of each index.
+/// BigInt keeps 64-bit values exact on the web.
+String _ints(int width, int count, BigInt Function(int) value) => [
+      for (var i = 0; i < count; i++) _le(value(i), width),
+    ].join();
+
+String _le(BigInt v, int width) {
+  final hex = v.toUnsigned(8 * width).toRadixString(16).padLeft(2 * width, '0');
+  return [for (var j = 2 * width; j > 0; j -= 2) hex.substring(j - 2, j)]
+      .join();
+}
+
+/// A nanosecond timestamp of December 2025.
+final _big = BigInt.parse('1765000000000000000');

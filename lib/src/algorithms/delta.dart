@@ -79,6 +79,10 @@ int _zigzagDeltas(List<int> words, Uint32List values, int mask) {
 /// zero when [first] is empty.
 Uint8List undoDelta(Uint8List data, int width, Uint8List first) {
   final out = Uint8List(first.length + data.length)..setAll(0, first);
+  if (width == 8) {
+    _undoDelta64(words32(data), words32(out), first.length >>> 2);
+    return out;
+  }
   switch (width) {
     case 1:
       _undoDelta(data, out, first.length, 0xff);
@@ -88,6 +92,19 @@ Uint8List undoDelta(Uint8List data, int width, Uint8List first) {
       _undoDelta(words32(data), words32(out), first.length >>> 2, 0xffffffff);
   }
   return out;
+}
+
+// 64-bit integers as pairs of 32-bit words, low first, which stay exact
+// on JS: the carry comes from the sum of the low words.
+void _undoDelta64(Uint32List data, Uint32List out, int skip) {
+  var lo = skip == 0 ? 0 : out[0], hi = skip == 0 ? 0 : out[1];
+  for (var i = 0; i < data.length; i += 2) {
+    final sum = lo + data[i];
+    lo = sum & 0xffffffff;
+    hi = (hi + data[i + 1] + (sum > 0xffffffff ? 1 : 0)) & 0xffffffff;
+    out[i + skip] = lo;
+    out[i + skip + 1] = hi;
+  }
 }
 
 @pragma('vm:prefer-inline')
@@ -100,9 +117,14 @@ void _undoDelta(List<int> data, List<int> out, int skip, int mask) {
   }
 }
 
-/// Undoes the ZigZag encoding of [data], integers of [width] bytes.
+/// Undoes the ZigZag encoding of [data], integers of [width] bytes: 1, 2,
+/// 4 or 8.
 Uint8List undoZigzag(Uint8List data, int width) {
   final out = Uint8List(data.length);
+  if (width == 8) {
+    _undoZigzag64(words32(data), words32(out));
+    return out;
+  }
   switch (width) {
     case 1:
       _undoZigzag(data, out, 0xff);
@@ -112,6 +134,16 @@ Uint8List undoZigzag(Uint8List data, int width) {
       _undoZigzag(words32(data), words32(out), 0xffffffff);
   }
   return out;
+}
+
+// 64-bit integers as pairs of 32-bit words, low first.
+void _undoZigzag64(Uint32List data, Uint32List out) {
+  for (var i = 0; i < data.length; i += 2) {
+    final lo = data[i], hi = data[i + 1];
+    final sign = -(lo & 1) & 0xffffffff;
+    out[i] = ((lo >>> 1) | (hi & 1) * 0x80000000) ^ sign;
+    out[i + 1] = (hi >>> 1) ^ sign;
+  }
 }
 
 @pragma('vm:prefer-inline')
