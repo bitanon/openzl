@@ -447,6 +447,29 @@ Uint8List _floats(
       size,
     );
 
+// A bit split of [size] bytes: the [fields], stored, of integers of
+// [widths] bytes, lowest field first, and the [header] of the output width
+// and the bits of the fields. The decoder takes its inputs in reverse
+// order.
+Uint8List _bits(
+  List<List<int>> fields,
+  List<int> widths,
+  List<int> header,
+  int size, {
+  int version = 28,
+}) =>
+    _graph(
+      [
+        for (final width in widths.reversed)
+          (10, [width.bitLength - 1], fields.length - 1, 0),
+        (63, header, 0, fields.length),
+        (9, [], 0, 0),
+      ],
+      fields.reversed.toList(),
+      size,
+      version: version,
+    );
+
 // Split by struct of [size] bytes: the [fields], stored, of records of
 // [widths] bytes. The decoder takes its inputs in reverse order.
 Uint8List _struct(
@@ -1158,6 +1181,154 @@ void main() {
       ),
       (
         _floats(List.filled(60000, 0), 3, List.filled(20000, 0), [0], 4),
+        'OpenZL output exceeds limit',
+      ),
+      // Bit split: a header of output width and nonzero field bits that
+      // fit in it, the last left out only when the fields fill it, and
+      // fields of the fewest bytes that hold their bits.
+      (
+        _bits([
+          [1],
+          [2]
+        ], [
+          1,
+          1
+        ], [], 1),
+        'Invalid bit split header'
+      ),
+      (
+        _bits([
+          [1],
+          [2]
+        ], [
+          1,
+          1
+        ], [
+          3
+        ], 1),
+        'Invalid bit split header'
+      ),
+      (
+        _bits([
+          [1],
+          [2]
+        ], [
+          1,
+          1
+        ], [
+          2,
+          0
+        ], 2),
+        'Invalid bit split header'
+      ),
+      (
+        _bits([
+          [1],
+          [2]
+        ], [
+          1,
+          1
+        ], [
+          1,
+          5,
+          4
+        ], 1),
+        'Invalid bit split header'
+      ),
+      (
+        _bits([
+          [1]
+        ], [
+          1
+        ], [
+          2,
+          4,
+          4,
+          4
+        ], 2),
+        'Invalid bit split header'
+      ),
+      (
+        _bits([
+          [1],
+          [2]
+        ], [
+          1,
+          1
+        ], [
+          1,
+          8
+        ], 1),
+        'Invalid bit split header'
+      ),
+      (
+        _bits([
+          [1, 0],
+          [2]
+        ], [
+          2,
+          1
+        ], [
+          2,
+          4
+        ], 2),
+        'Invalid transform input',
+      ),
+      (
+        _bits([
+          [1, 2],
+          [2]
+        ], [
+          1,
+          1
+        ], [
+          2,
+          4
+        ], 2),
+        'Invalid transform input'
+      ),
+      (
+        _graph([
+          (10, [0], 1, 0),
+          (63, [2, 4], 0, 2),
+          (9, [], 0, 0),
+        ], [
+          [1],
+          [2],
+        ], 2),
+        'Invalid transform input',
+      ),
+      (
+        _graph([
+          (63, [1], 0, 1)
+        ], [
+          [1],
+        ], 1),
+        'Invalid transform input',
+      ),
+      (
+        _graph([
+          (63, [1], 0, 0),
+          (9, [], 0, 0),
+        ], [], 0),
+        'Invalid transform input',
+      ),
+      (
+        _bits([
+          [1],
+          [2]
+        ], [
+          1,
+          1
+        ], [
+          1,
+          3
+        ], 1, version: 23),
+        'OpenZL transform 63 requires version 24',
+      ),
+      (
+        _bits(
+            [List.filled(40000, 1), List.filled(40000, 1)], [1, 1], [2, 8], 4),
         'OpenZL output exceeds limit',
       ),
       // Big-endian integers, from version 21.
@@ -1880,6 +2051,134 @@ void main() {
       openzl.decode(_floats([255, 255], 2, [255], [2], 2)),
       [255, 255],
     );
+  });
+
+  test('bit splits decode', () {
+    final cases = <(Uint8List, List<int>)>[
+      // 4 low bits and the 12 that fill 16, or 4 and 3 of 32.
+      (
+        _bits([
+          [1, 2],
+          [0x34, 0x12, 0, 1],
+        ], [
+          1,
+          2
+        ], [
+          2,
+          4
+        ], 4),
+        [0x41, 0x23, 0x02, 0x10],
+      ),
+      (
+        _bits([
+          [5, 6],
+          [7, 8],
+        ], [
+          1,
+          1
+        ], [
+          4,
+          3,
+          5
+        ], 8),
+        [0x3d, 0, 0, 0, 0x46, 0, 0, 0],
+      ),
+      // Values are not masked to their fields.
+      (
+        _bits([
+          [0xff],
+          [0x1f],
+        ], [
+          1,
+          1
+        ], [
+          1,
+          3
+        ], 1),
+        [0xff],
+      ),
+      (
+        _bits([
+          [1],
+          [2],
+        ], [
+          1,
+          1
+        ], [
+          1,
+          3
+        ], 1),
+        [0x11],
+      ),
+      // 64-bit integers: 40 and 24 bits, 20 and 44, and 8, 30 and 26.
+      (
+        _bits([
+          [1, 2, 3, 4, 5, 0, 0, 0],
+          [0xff, 0xff, 0xff, 0],
+        ], [
+          8,
+          4
+        ], [
+          8,
+          40
+        ], 8),
+        [1, 2, 3, 4, 5, 0xff, 0xff, 0xff],
+      ),
+      (
+        _bits([
+          [0xff, 0xff, 0xff, 0xff],
+          [1, 2, 3, 4, 5, 6, 7, 8],
+        ], [
+          4,
+          8
+        ], [
+          8,
+          20
+        ], 8),
+        [0xff, 0xff, 0xff, 0xff, 0x30, 0x40, 0x50, 0x60],
+      ),
+      (
+        _bits([
+          [0xab],
+          [0xff, 0xff, 0xff, 0xff],
+          [0xff, 0xff, 0xff, 0xff],
+        ], [
+          1,
+          4,
+          4
+        ], [
+          8,
+          8,
+          30
+        ], 8),
+        [0xab, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff],
+      ),
+      // One field: 9 bits of 16, or all 32.
+      (
+        _bits([
+          [0x34, 0x12]
+        ], [
+          2
+        ], [
+          2,
+          9
+        ], 2),
+        [0x34, 0x12]
+      ),
+      (
+        _bits([
+          [1, 2, 3, 4]
+        ], [
+          4
+        ], [
+          4
+        ], 4),
+        [1, 2, 3, 4]
+      ),
+    ];
+    for (final (frame, out) in cases) {
+      expect(openzl.decode(frame), out);
+    }
   });
 
   test('split by struct decodes', () {

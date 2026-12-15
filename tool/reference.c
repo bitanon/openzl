@@ -5,6 +5,7 @@
 #include "openzl/zl_compress.h"
 #include "openzl/zl_compressor.h"
 #include "openzl/zl_decompress.h"
+#include "openzl/codecs/zl_bitsplit.h"
 #include "openzl/codecs/zl_conversion.h"
 #include "openzl/codecs/zl_float_deconstruct.h"
 #include "openzl/codecs/zl_lz.h"
@@ -162,6 +163,19 @@ static ZL_GraphID build(ZL_Compressor* c) {
                     ZL_NODE_BFLOAT16_DECONSTRUCT, ZL_NODE_FLOAT16_DECONSTRUCT };
             return ZL_Compressor_registerStaticGraph_fromNode1o(c,
                     nodes[graph - 41], stored2(c, floats[graph - 41]));
+        }
+        case 44: case 45: case 46: case 47: case 48: case 49: case 50: {
+            // Bit splits, all outputs stored: the top 8 bits, then IEEE
+            // floats, on 16, 32 or 64-bit integers, then bfloat16.
+            ZL_NodeID const nodes[] = { ZL_NODE_INTERPRET_AS_LE16,
+                    ZL_NODE_INTERPRET_AS_LE32, ZL_NODE_INTERPRET_AS_LE64 };
+            int const k = graph - 44;
+            ZL_NodeID const split = k < 3 ? ZL_NODE_BITSPLIT_TOP8
+                    : k < 6 ? ZL_NODE_BITSPLIT_FP : ZL_NODE_BITSPLIT_BF16;
+            return ZL_Compressor_registerStaticGraph_fromNode1o(c,
+                    nodes[k < 6 ? k % 3 : 0],
+                    ZL_Compressor_registerStaticGraph_fromNode(c, split,
+                            ZL_GRAPHLIST(ZL_GRAPH_STORE)));
         }
         default: return ZL_GRAPH_COMPRESS_GENERIC;
     }

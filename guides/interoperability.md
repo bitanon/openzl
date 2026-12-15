@@ -30,8 +30,8 @@ The decoder reads versions 8 to 28, when the frame has:
   streams, each stored or restored by the transforms below;
 - only these standard transforms: constant, bit packing, delta and ZigZag
   up to 64 bits, range packing, divide-by, sparse numbers, sentinel, float
-  deconstruction, transpose, transpose split, split by struct, n-way
-  split, the numeric and struct conversions in either byte order, LZ4,
+  deconstruction, transpose, transpose split, split by struct, bit split,
+  n-way split, the numeric and struct conversions in either byte order, LZ4,
   Zstandard, LZ with muxed lengths, Field LZ, the quantization of offsets
   and lengths, tokenization, flatpack, partitioning, PIVCO Huffman, and
   Huffman and FSE: standard transforms 15 to 17 up to version 14, and the
@@ -47,19 +47,20 @@ In C terms, frames made with `ZL_GRAPH_STORE`, `ZL_GRAPH_CONSTANT`,
 ending in bit packing or a constant, `ZL_NODE_TRANSPOSE_SPLIT`,
 `ZL_NODE_QUANTIZE_OFFSETS` and `ZL_NODE_QUANTIZE_LENGTHS`,
 `ZL_NODE_FLOAT32_DECONSTRUCT` and its bfloat16 and float16 twins,
+`ZL_NODE_BITSPLIT_TOP8`, `ZL_NODE_BITSPLIT_FP` and `ZL_NODE_BITSPLIT_BF16`,
 tokenize, split and split-by-struct graphs, the big-endian conversions
 such as `ZL_Node_convertSerialToNumBE`, and `ZL_NODE_FIELD_LZ` on records
 of 2, 4 or 8 bytes with its outputs passed through any of these decode
-here. These are the graphs
-of the reference frames in the tests. Inputs of 100,000 elements or more,
-which the Huffman and FSE graphs code in chunks, decode too.
+here. These are the graphs of the reference frames in the tests. Inputs
+of 100,000 elements or more, which the Huffman and FSE graphs code in
+chunks, decode too.
 
 ## What does not cross
 
 Frames that use any of these raise `FormatException: Unsupported ...` or a
 similar message:
 
-- other standard transforms, such as dispatch, bit split and ROLZ;
+- other standard transforms, such as dispatch, merge sorted and ROLZ;
 - custom transforms and trained dictionaries;
 - several inputs, or typed inputs, in one frame;
 - frames without a stated content size.
@@ -82,7 +83,7 @@ decoder rejects every offset of 0.
 Expected bytes always come from the C library, never from this package's
 own output:
 
-- **Reference frames.** 96 frames written by the C library, in 14 format
+- **Reference frames.** 104 frames written by the C library, in 14 format
   versions from 8 to 28, with and without checksums, are fixtures in the
   tests. Each decodes to its original bytes, and the encoder reproduces 7
   of them byte for byte.

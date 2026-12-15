@@ -3,6 +3,7 @@
 
 import 'dart:typed_data';
 
+import '../algorithms/bit_split.dart';
 import '../algorithms/constant.dart';
 import '../algorithms/delta.dart';
 import '../algorithms/divide_by.dart';
@@ -199,6 +200,49 @@ Uint8List restoreFields(List<Uint8List> fields, List<int> widths, int limit) {
   final outWidth = type == 0 ? 4 : 2;
   checkOutputSize(exponents.length * outWidth, limit);
   return (joinFloats(signs, exponents, type), outWidth);
+}
+
+/// Undoes a bit split: joins [fields], integers of [widths] bytes, into
+/// integers of the width [header] gives, with the bits of each field.
+/// Returns the integers and their width.
+(Uint8List, int) restoreBits(
+  List<Uint8List> fields,
+  List<int> widths,
+  Uint8List header,
+  int limit,
+) {
+  if (header.isEmpty || !const [1, 2, 4, 8].contains(header[0])) {
+    throw const FormatException('Invalid bit split header');
+  }
+  final outWidth = header[0], total = 8 * outWidth;
+  final bits = <int>[];
+  var sum = 0;
+  for (var i = 1; i < header.length && sum <= total; i++) {
+    final b = header[i];
+    if (b == 0) {
+      throw const FormatException('Invalid bit split header');
+    }
+    bits.add(b);
+    sum += b;
+  }
+  // The last field may be left out when the fields fill the integers.
+  if (sum > total ||
+      fields.length != bits.length &&
+          (fields.length != bits.length + 1 || sum == total)) {
+    throw const FormatException('Invalid bit split header');
+  }
+  if (fields.length > bits.length) {
+    bits.add(total - sum);
+  }
+  final count = fields[0].length ~/ widths[0];
+  for (var f = 0; f < fields.length; f++) {
+    if (widths[f] != bitFieldWidth(bits[f]) ||
+        fields[f].length != count * widths[f]) {
+      throw const FormatException('Invalid transform input');
+    }
+  }
+  checkOutputSize(count * outWidth, limit);
+  return (joinBits(fields, widths, bits, count, outWidth), outWidth);
 }
 
 /// Undoes a conversion to big-endian integers of [width] bytes.

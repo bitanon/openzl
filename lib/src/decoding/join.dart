@@ -145,6 +145,24 @@ Data restoreJoin(
       ..kind = Kind.numeric
       ..width = width;
   }
+  if (id == TransformId.bitSplit) {
+    // One stream of integers per field of bits, lowest first.
+    for (final stream in inputs) {
+      if (stream.kind != Kind.numeric) {
+        throw const FormatException('Invalid transform input');
+      }
+    }
+    (data, width) = restoreBits(
+      [for (final stream in inputs) stream.bytes],
+      [for (final stream in inputs) stream.width],
+      header,
+      limit,
+    );
+    budget.charge(data.length);
+    return Data(data)
+      ..kind = Kind.numeric
+      ..width = width;
+  }
   if (id == TransformId.floatDeconstruct) {
     // Signs and fractions, then exponents.
     final signs = inputs[0], exponents = inputs[1];

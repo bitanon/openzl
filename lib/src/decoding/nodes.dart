@@ -56,6 +56,7 @@ int inputCount(int id) => switch (id) {
       TransformId.transposeSplit8 => 8,
       TransformId.transposeSplit ||
       TransformId.splitByStruct ||
+      TransformId.bitSplit ||
       TransformId.splitN ||
       TransformId.splitNStruct ||
       TransformId.splitNNumeric =>
@@ -72,8 +73,8 @@ int inputCount(int id) => switch (id) {
 /// null. The last stream is the block.
 ///
 /// Only standard transforms are supported: the flags for custom IDs must
-/// be zero. Transpose split, split by struct and the n-way splits read the
-/// number of streams the block gives.
+/// be zero. Transpose split, split by struct, bit split and the n-way
+/// splits read the number of streams the block gives.
 (List<Node>, List<Uint8List?>) readPayload(
   ByteReader r,
   int count,
@@ -112,6 +113,7 @@ int inputCount(int id) => switch (id) {
       final min = switch (id) {
         TransformId.transposeSplit => 11,
         TransformId.splitN || TransformId.splitByStruct => 9,
+        TransformId.bitSplit => 24,
         _ => 14,
       };
       if (version < min) {
@@ -123,7 +125,8 @@ int inputCount(int id) => switch (id) {
           throw const FormatException('Too many OpenZL streams');
         }
       } else if (id == TransformId.transposeSplit ||
-          id == TransformId.splitByStruct) {
+          id == TransformId.splitByStruct ||
+          id == TransformId.bitSplit) {
         throw const FormatException('Invalid transform input');
       }
     } else if (flagged) {

@@ -173,6 +173,12 @@ abstract final class TransformId {
   /// Compresses serial bytes with LZ4; its header is the original size.
   static const lz4 = 62;
 
+  /// Splits integers into fields of bits, one stream each, from version
+  /// 24: the streams are variable inputs. Its header is the width of the
+  /// integers, then the bits of each field but, if the fields fill the
+  /// integers, the last.
+  static const bitSplit = 63;
+
   /// Writes each integer as the range it falls in, a byte, and its offset
   /// in that range, in a bitstream; its header holds the width and the
   /// ranges.

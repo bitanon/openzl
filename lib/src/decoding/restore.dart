@@ -118,6 +118,9 @@ void _restore(
     case TransformId.splitByStruct:
       kind = Kind.serial;
       width = 1;
+    // Integers of one field of bits.
+    case TransformId.bitSplit:
+      (data, width) = restoreBits([data], [width], h, limit);
     case TransformId.numToStruct:
       kind = Kind.numeric;
     case TransformId.structToNum:
@@ -176,6 +179,7 @@ Kind _inputKind(int id) => switch (id) {
       TransformId.structToNum ||
       TransformId.toNumBigEndian ||
       TransformId.structToNumBigEndian ||
+      TransformId.bitSplit ||
       TransformId.splitNNumeric =>
         Kind.numeric,
       TransformId.constantFixed ||
