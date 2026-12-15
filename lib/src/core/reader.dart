@@ -33,6 +33,16 @@ final class ByteReader {
     return Uint8List.sublistView(data, start, pos);
   }
 
+  /// Skips [size] bytes and returns the position of the first.
+  int skip(int size) {
+    final start = pos;
+    if (size > data.length - start) {
+      throw const FormatException('Truncated OpenZL frame');
+    }
+    pos += size;
+    return start;
+  }
+
   /// Reads a little-endian 32-bit integer.
   int read32() {
     final p = pos;

@@ -7,6 +7,7 @@ import '../core/checksum.dart';
 import '../core/limits.dart';
 import '../core/reader.dart';
 import 'header.dart';
+import 'join.dart';
 import 'nodes.dart';
 import 'restore.dart';
 
@@ -29,10 +30,10 @@ Uint8List? readBlock(
   final n = modern ? count - 1 : count;
   final streams = version == 8 ? r.byte() : r.varint();
   final flags = modern ? frame.flags : r.byte();
-  if (streams != 1 || n > 64 || (!modern && flags > 3)) {
+  if (n > 64 || (!modern && flags > 3)) {
     throw const FormatException('Unsupported block layout');
   }
-  final (nodes, payload) = readPayload(r, n, version);
+  final (nodes, slots) = readPayload(r, n, streams, version);
   final content = flags & 1 == 0 ? null : r.read32();
   if (flags & 2 != 0) {
     final compressed = Uint8List.sublistView(r.data, start, r.pos);
@@ -40,12 +41,71 @@ Uint8List? readBlock(
       throw const FormatException('Invalid block checksum');
     }
   }
-  final block = restoreBlock(payload, nodes, version, remaining, budget);
+  // Streams between transforms may pass the output by the largest table
+  // of Huffman weights, which a small block may still hold.
+  final block = _run(slots, nodes, version, remaining + (64 << 10), budget);
   checkOutputSize(block.length, remaining);
   if (content != null && content != hash32(block)) {
     throw const FormatException('Invalid content checksum');
   }
   // A stored block, or one only relabeled, views the frame, which may be
   // the caller's input.
-  return identical(block, payload) ? Uint8List.fromList(block) : block;
+  for (var i = 0; i < slots.length; i++) {
+    if (identical(slots[i], block)) {
+      return Uint8List.fromList(block);
+    }
+  }
+  return block;
+}
+
+// Runs [nodes] on the block's [streams], as `readPayload` returns them,
+// and returns the last stream.
+Uint8List _run(
+  List<Uint8List?> streams,
+  List<Node> nodes,
+  int version,
+  int limit,
+  WorkBudget budget,
+) {
+  if (nodes.isEmpty) {
+    return streams[0]!;
+  }
+  // Stored streams are serial. The only stream of an n-way split with no
+  // inputs is its output.
+  final first = streams[0];
+  if (streams.length == 1 && first != null) {
+    // A chain: each transform reads the output of the one before it.
+    final stream = Data(first);
+    for (var i = 0; i < nodes.length; i++) {
+      restoreNode(nodes[i], stream, version, limit, budget);
+    }
+    return _serial(stream);
+  }
+  // A transform writes only streams after its inputs, so each stream is
+  // written before a transform reads it.
+  final slots = [for (final s in streams) s == null ? null : Data(s)];
+  var end = 0;
+  for (final node in nodes) {
+    final base = end;
+    end += node.inputs;
+    final Data output;
+    if (node.inputs == 1) {
+      output = slots[base]!;
+      restoreNode(node, output, version, limit, budget);
+    } else {
+      final inputs = [for (var i = end - 1; i >= base; i--) slots[i]!];
+      output = restoreJoin(node, inputs, version, limit, budget);
+    }
+    slots.fillRange(base, end, null);
+    slots[end + node.distance] = output;
+  }
+  return _serial(slots.last!);
+}
+
+// The bytes of the block's last [stream], which must be serial.
+Uint8List _serial(Data stream) {
+  if (stream.kind != Kind.serial) {
+    throw const FormatException('Expected serial output');
+  }
+  return stream.bytes;
 }

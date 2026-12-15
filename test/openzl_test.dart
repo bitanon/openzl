@@ -47,6 +47,58 @@ void main() {
       expect(codec.encode(input), frame);
       expect(codec.decode(frame), input);
     });
+    group('Field LZ sequences the C encoder never writes', () {
+      // Built from decode_field_lz.c: the fixtures' seven transforms, with
+      // records of the given width. Each output is the C decoder's.
+      String frame(int size, String sizes, String headers, String streams) =>
+          'dca5b1d70001${size.toRadixString(16).padLeft(2, '0')}'
+          '0805000a85c260c014003f000000000000000044440400'
+          '$sizes$headers${streams}00';
+      test('bytes, with offset 4 then the third and second recent', () {
+        // abcd, 4 bytes from 4 back, 4 from 2 back, 4 from 4 back, z.
+        final input = frame(
+            18, '0000040605', '020202020111', '04000000130002000100616263647a');
+        expect(
+          openzl.decode(fromHex(input)),
+          'abcdabcdcdcdcdcdz'.codeUnits,
+        );
+      });
+      test('extra literal and match lengths on bytes', () {
+        // 15 + 5 literals, then 4 + 15 + 5 bytes from 20 back.
+        final literals = [for (var i = 0; i < 20; i++) 65 + i];
+        final input = frame(
+          45,
+          '0404040214',
+          '02020202012c',
+          '050000000500000014000000ff03'
+              '${literals.map((b) => b.toRadixString(16)).join()}',
+        );
+        expect(openzl.decode(fromHex(input)), [
+          ...literals,
+          ...literals,
+          ...literals.take(4),
+        ]);
+      });
+      test('capacity past the block, up to the frame', () {
+        // A block of 6 bytes from room for 100 records, then 200 stored.
+        final input = fromHex(
+          'dca5b1d70001cf010805000a85c260c014003f0000000000000000444404000000'
+          '000006020202020264010203040506'
+          '0101c801${'ab' * 200}00',
+        );
+        expect(openzl.decode(input),
+            [1, 2, 3, 4, 5, 6, ...List.filled(200, 0xab)]);
+      });
+      test('literals only, unread offsets ignored', () {
+        for (final (sizes, streams) in [
+          ('0000000006', '010203040506'),
+          ('0000040006', '09000000010203040506'),
+        ]) {
+          final input = frame(7, sizes, '020202020203', streams);
+          expect(openzl.decode(fromHex(input)), [1, 2, 3, 4, 5, 6]);
+        }
+      });
+    });
     test('a repeated word is a constant stride of zero', () {
       // Built from wire_format.h: a struct of the word's width, repeated
       // as a constant, then delta from the first word over a zero stride.

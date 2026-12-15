@@ -27,6 +27,10 @@ abstract final class TransformId {
   /// Maps signed integers to unsigned ones: 0, -1, 1, -2 to 0, 1, 2, 3.
   static const zigzag = 3;
 
+  /// Splits fixed-width records into one stream per byte position, from
+  /// version 11. The streams are variable inputs, one per byte.
+  static const transposeSplit = 4;
+
   /// Converts serial bytes to fixed-width records.
   static const toStruct = 5;
 
@@ -51,17 +55,75 @@ abstract final class TransformId {
   /// Compresses fixed-width records with Zstandard, up to version 10.
   static const zstdFixed = 23;
 
+  /// Splits fixed-width records into literals and matches of earlier
+  /// records, in five streams; its header bounds the number of records.
+  static const fieldLz = 24;
+
+  /// Splits 32-bit offsets into a code per value, its bit length, and a
+  /// stream of the bits below the top one.
+  static const quantizeOffsets = 25;
+
+  /// Splits 32-bit lengths into a code per value and a stream of extra
+  /// bits; values below 16 are their own code.
+  static const quantizeLengths = 26;
+
   /// Packs bytes in fewer bits.
   static const packBytes = 27;
 
   /// Packs integers in fewer bits.
   static const packInts = 28;
 
+  /// Replaces bytes with their index in an alphabet of the bytes present,
+  /// packed in as few bits as the alphabet needs.
+  static const flatpack = 29;
+
+  /// Splits 2-byte records into one stream per byte position.
+  static const transposeSplit2 = 30;
+
+  /// Splits 4-byte records into one stream per byte position.
+  static const transposeSplit4 = 31;
+
+  /// Splits 8-byte records into one stream per byte position.
+  static const transposeSplit8 = 32;
+
+  /// Replaces fixed-width records with their index in an alphabet of the
+  /// records present.
+  static const tokenize = 36;
+
+  /// Replaces integers with their index in an alphabet of the integers
+  /// present.
+  static const tokenizeNumeric = 37;
+
+  /// Cuts bytes into segments, one stream each: the streams are variable
+  /// inputs.
+  static const splitN = 40;
+
   /// Stores a run of one byte once; its header is the count.
   static const constant = 44;
 
   /// Stores a run of one fixed-width record once; its header is the count.
   static const constantFixed = 45;
+
+  /// Cuts fixed-width records into segments, like [splitN], from version
+  /// 14. With no segments, its header is the width.
+  static const splitNStruct = 47;
+
+  /// Cuts integers into segments, like [splitNStruct].
+  static const splitNNumeric = 48;
+
+  /// Codes bytes with FSE, in a stream of normalized counts and a
+  /// bitstream; its header holds the number of states and of bytes.
+  static const fse = 49;
+
+  /// Codes bytes with Huffman, in a stream of weights and a bitstream; its
+  /// header holds the stream count and the number of bytes.
+  static const huffman = 50;
+
+  /// Codes 16-bit records with Huffman, like [huffman].
+  static const huffmanStruct = 51;
+
+  /// Writes FSE normalized counts compactly, as Zstandard does.
+  static const fseCounts = 52;
 
   /// Compresses serial bytes with LZ4; its header is the original size.
   static const lz4 = 62;

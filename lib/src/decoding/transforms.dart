@@ -5,7 +5,12 @@ import 'dart:typed_data';
 
 import '../algorithms/constant.dart';
 import '../algorithms/delta.dart';
+import '../algorithms/field_lz.dart';
+import '../algorithms/fse.dart';
+import '../algorithms/huffman.dart';
 import '../algorithms/lz4.dart';
+import '../algorithms/quantize.dart';
+import '../algorithms/tokenize.dart';
 import '../algorithms/transpose.dart';
 import '../algorithms/unpack.dart';
 import '../algorithms/zstd.dart';
@@ -51,6 +56,173 @@ Uint8List restoreLz4(Uint8List data, Uint8List header, int version, int limit) {
     throw const FormatException('Invalid Zstandard width');
   }
   return (decodeZstd(r, version, limit), width);
+}
+
+/// Undoes Field LZ on records of [width] bytes: [inputs] holds the literals,
+/// tokens, offsets and extra literal and match lengths. [header] bounds
+/// the number of records, which are allocated and charged to [budget]
+/// up front.
+Uint8List restoreFieldLz(
+  List<Uint8List> inputs,
+  Uint8List header,
+  int width,
+  int limit,
+  WorkBudget budget,
+) {
+  final r = ByteReader(header);
+  final capacity = r.varint();
+  if (r.pos != header.length) {
+    throw const FormatException('Invalid transform parameter');
+  }
+  checkOutputSize(capacity * width, limit);
+  budget.charge(capacity * width);
+  return decodeFieldLz(
+    inputs[0],
+    inputs[1],
+    inputs[2],
+    inputs[3],
+    inputs[4],
+    width,
+    capacity,
+  );
+}
+
+/// Undoes quantization, transform [id]: rebuilds 32-bit integers from
+/// their [codes] and [extra] bits.
+Uint8List restoreQuantize(
+  Uint8List codes,
+  Uint8List extra,
+  int id,
+  int limit,
+) {
+  checkOutputSize(codes.length * 4, limit);
+  return dequantize(codes, extra, id == TransformId.quantizeLengths);
+}
+
+/// Undoes flatpack: the [packed] indices into the [alphabet] of bytes.
+Uint8List restoreFlatpack(Uint8List alphabet, Uint8List packed, int limit) {
+  if (alphabet.length > 256) {
+    throw const FormatException('Invalid flatpack');
+  }
+  checkOutputSize(flatpackCount(alphabet.length, packed), limit);
+  return unflatpack(alphabet, packed);
+}
+
+/// Undoes tokenization: the [indices], integers of [indexWidth] bytes,
+/// into the [alphabet] of elements of [width] bytes.
+Uint8List restoreTokenize(
+  Uint8List alphabet,
+  int width,
+  Uint8List indices,
+  int indexWidth,
+  int limit,
+) {
+  checkOutputSize(indices.length ~/ indexWidth * width, limit);
+  return untokenize(alphabet, width, indices, indexWidth);
+}
+
+/// Joins the [segments] of a stream.
+Uint8List restoreSegments(List<Uint8List> segments, int limit) {
+  var size = 0;
+  for (final segment in segments) {
+    size += segment.length;
+  }
+  checkOutputSize(size, limit);
+  final out = Uint8List(size);
+  var p = 0;
+  for (final segment in segments) {
+    out.setRange(p, p += segment.length, segment);
+  }
+  return out;
+}
+
+/// The element width in the [header] of an n-way split with no segments,
+/// a varint.
+int restoreSegmentWidth(Uint8List header) {
+  final r = ByteReader(header);
+  final width = r.varint();
+  if (r.pos != header.length || width == 0) {
+    throw const FormatException('Invalid transform parameter');
+  }
+  return width;
+}
+
+/// Undoes a split of records into [columns], one per byte position.
+Uint8List restoreSplit(List<Uint8List> columns, int limit) {
+  checkOutputSize(columns[0].length * columns.length, limit);
+  return joinColumns(columns);
+}
+
+/// Throws [FormatException] if a frame of [version] cannot hold FSE or
+/// Huffman.
+void checkEntropyVersion(int version) {
+  if (version < 15) {
+    throw const FormatException('Entropy coding requires version 15');
+  }
+}
+
+/// Undoes FSE: decodes the bytes in [bits] with the normalized [counts].
+/// [header] holds the number of states and of bytes.
+Uint8List restoreFse(
+  Uint8List counts,
+  Uint8List bits,
+  Uint8List header,
+  int limit,
+) {
+  final (states, size) = _entropyHeader(header, 1, limit);
+  if (states != 2 && states != 4) {
+    throw const FormatException('Invalid entropy header');
+  }
+  return decodeFse(counts, bits, states, size);
+}
+
+/// Reads FSE normalized counts from [data] as 16-bit integers.
+Uint8List restoreFseCounts(Uint8List data) {
+  final counts = readFseCounts(data);
+  final out = Uint8List(2 * counts.length);
+  for (var i = 0; i < counts.length; i++) {
+    out[2 * i] = counts[i];
+    out[2 * i + 1] = counts[i] >> 8;
+  }
+  return out;
+}
+
+/// Undoes Huffman, transform [id]: decodes bytes, or 16-bit symbols, from
+/// [bits] with the [weights] of their codes. [header] holds the number of
+/// streams and of symbols. The table is charged to [budget].
+Uint8List restoreHuffman(
+  Uint8List weights,
+  Uint8List bits,
+  Uint8List header,
+  int id,
+  int limit,
+  WorkBudget budget,
+) {
+  final wide = id == TransformId.huffmanStruct;
+  final (flags, size) = _entropyHeader(header, wide ? 2 : 1, limit);
+  final table = HuffmanTable(weights, wide: wide);
+  budget.charge(table.bits.length);
+  final four = flags & 1 != 0;
+  return wide
+      ? decodeHuffman16(table, bits, size, four)
+      : decodeHuffman(table, bits, size, four);
+}
+
+// The header of FSE and Huffman: a byte of flags, then the number of
+// elements of [width] bytes, little-endian in up to 8 bytes, at least 2.
+(int, int) _entropyHeader(Uint8List header, int width, int limit) {
+  if (header.length < 2 || header.length > 9) {
+    throw const FormatException('Invalid entropy header');
+  }
+  var size = 0;
+  for (var i = header.length - 1; i > 0; i--) {
+    size = size * 256 + header[i];
+    checkOutputSize(size * width, limit);
+  }
+  if (size < 2) {
+    throw const FormatException('Invalid entropy header');
+  }
+  return (header[0], size);
 }
 
 /// Undoes bit packing, transform [id], as [header] describes. Returns the

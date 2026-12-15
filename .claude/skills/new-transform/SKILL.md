@@ -11,9 +11,16 @@ description: "Add or extend an OpenZL transform, decoding path or compression gr
    Record the allowed versions, stream types, element widths, private header,
    output length and empty-input behavior. A standard transform ID and the
    selector number in `tool/reference.c` belong to different namespaces.
-2. Check the graph shape. The current reader expects one stored stream,
-   one input and one output per node and a linear chain. A branching
-   transform needs stream routing and distance validation before it can run.
+2. Check the graph shape. The reader routes streams as the C library
+   does: each node reads the streams after the previous node's, in
+   reverse order, and writes one later stream; stored streams fill the
+   rest. `inputCount` in `decoding/nodes.dart` gives each ID's fixed
+   inputs, or 0 when the block gives the number as variable inputs (the
+   transpose and n-way splits). A transform that reads several streams gets
+   its case in `restoreJoin` (`decoding/join.dart`). Several outputs
+   per node are not read yet. The C library hands a transform its
+   inputs in reverse order of the streams: decode a C frame by hand to
+   confirm which stream is which.
    The writer currently emits one byte per node bitmap, enough for eight
    nodes. Check the longest composed graph, including transpose plus auto.
 3. Add the ID to `TransformId` in `lib/src/core/format.dart`, and the
@@ -21,7 +28,9 @@ description: "Add or extend an OpenZL transform, decoding path or compression gr
    `lib/src/decoding/`, add a `restore` function to `transforms.dart` that
    checks the version and header, then calls the algorithm; give the ID its
    input kind, and a case that calls the function, in `restore.dart`. Check
-   the computed output against the remaining budget before allocating.
+   the computed output against the `limit` the block passes, the remaining
+   output plus 64 KiB, before allocating. Charge a decoding table whose
+   size the frame chooses, as the 16-bit Huffman table, to the budget.
    Track the new type and width, including conversions that return the
    input view. Leave checksum verification at the frame and block
    boundaries. A transform that writes a new buffer is

@@ -1,3 +1,24 @@
+# _next_
+
+Field LZ, Huffman and FSE decoding, and blocks that store several streams.
+
+- ✨ **New**
+  - The decoder reads Field LZ (standard transform 24) and the blocks Meta's
+    C library writes for it, which store several streams and join them.
+    Frames of Meta's default Field LZ graph, `ZL_GRAPH_FIELD_LZ`, decode.
+  - The decoder reads offset and length quantization (standard transforms
+    25 and 26) and transpose splits (4 and 30 to 32), which Field LZ
+    graphs use for their integers and records.
+  - The decoder reads the Huffman and FSE coders of version 15 and later
+    (standard transforms 49 to 52), with flatpack (29), tokenization (36
+    and 37) and n-way splits (40, 47 and 48). Frames of Meta's
+    `ZL_GRAPH_HUFFMAN` and `ZL_GRAPH_FSE` decode, inputs of 100,000
+    elements or more included.
+- 🔧 **Improvements**
+  - A decoded stream between transforms may exceed the remaining output
+    limit by 64 KiB: a small block may hold a table of 256 Huffman
+    weights, and the C library decodes such frames.
+
 # 0.3.0
 
 A pure Dart Zstandard from `archive`, Dart 3.0 support, faster delta and

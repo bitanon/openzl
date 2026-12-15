@@ -308,17 +308,22 @@ size; OpenZL's gains come from structure, such as the numbers in the
 - Writes version 28 frames with one serial input and blocks up to 1 MiB.
   The encoder uses 32-bit size fields and accepts at most 4,294,967,294
   input bytes, subject to platform memory limits.
-- Reads versions 8–28 for known-size, single-serial-input frames with one
-  stored stream per block and at most 64 linear standard transforms.
-  Supported transforms include those above, constants, little-endian
-  numeric and struct conversions, and ZigZag and delta up to 32 bits.
-- Other graphs, including branching graphs, entropy-only codecs, custom
-  nodes, trained dictionaries, and multiple or typed frame inputs, are
-  unsupported. Malformed or unsupported frames and trailing bytes raise
+- Reads versions 8–28 for known-size, single-serial-input frames with at
+  most 64 standard transforms per block: a chain over one stored stream,
+  or graphs that join streams. Supported transforms include those above,
+  constants, little-endian numeric and struct conversions, ZigZag and
+  delta up to 32 bits, Field LZ, offset and length quantization, transpose
+  and n-way splits, tokenization, flatpack, and from version 15 Huffman
+  and FSE. Meta's Huffman, FSE and default Field LZ graphs decode.
+- Other graphs, including other transforms that split a stream, the
+  Huffman and FSE of versions before 15, custom nodes, trained
+  dictionaries, and multiple or typed frame inputs, are unsupported.
+  Malformed or unsupported frames and trailing bytes raise
   `FormatException`.
 - `OpenZLDecoder(maxOutputSize: 8 << 20)` limits output to 8 MiB. The
-  default limit is 256 MiB. Intermediate decoded streams must fit the
-  remaining output budget. Choose a limit appropriate to your application.
+  default limit is 256 MiB. A decoded stream between transforms may exceed
+  the remaining budget by 64 KiB, as a table of Huffman weights in a small
+  block does. Choose a limit appropriate to your application.
 - Each transform that writes bytes counts them plus 4 KiB, and the
   transforms of a frame may count at most eight times its output size plus
   64 KiB.
@@ -404,22 +409,22 @@ Each cell shows **encode / decode** for one 1 MiB block. Bold marks the highest 
 
 | Graph       |                Text |            Counters |              Random |
 | :---------- | ------------------: | ------------------: | ------------------: |
-| `auto`      |      694.1 / 3147.6 |     1339.0 / 1500.0 |      806.1 / 2218.6 |
-| `store`     | **1583.7** / 2231.2 | **1592.3** / 2255.0 | **1618.0** / 2213.4 |
-| `bitpack`   |       335.9 / 486.7 | 1547.4 / **2327.1** |     1583.1 / 2329.8 |
-| `delta32`   |      1154.3 / 844.4 |      1207.5 / 744.3 |      1201.6 / 838.3 |
-| `transpose` |       415.7 / 710.9 |       473.8 / 664.1 |       453.8 / 740.9 |
-| `lz4`       | 1100.9 / **3228.4** |      912.1 / 1659.1 |  796.1 / **2336.1** |
-| `zstd`      |     1357.3 / 1914.2 |       255.3 / 489.9 |      619.8 / 1525.2 |
+| `auto`      |      699.2 / 3256.7 |     1324.0 / 1527.4 |      808.0 / 2305.5 |
+| `store`     | **1532.9** / 2239.8 | **1548.8** / 2269.1 | **1589.4** / 2319.9 |
+| `bitpack`   |       333.5 / 500.6 | 1530.6 / **2367.7** | 1561.7 / **2441.5** |
+| `delta32`   |      1183.4 / 862.0 |      1199.0 / 728.2 |      1225.3 / 857.7 |
+| `transpose` |       422.3 / 719.1 |       470.2 / 663.5 |       457.2 / 751.7 |
+| `lz4`       | 1091.7 / **3288.1** |      940.5 / 1604.3 |      796.1 / 2422.6 |
+| `zstd`      |     1345.1 / 1947.8 |       256.8 / 484.6 |      629.1 / 1596.1 |
 
 <details>
 <summary>Default graph · encode / decode time per call by size</summary>
 
 | Input |                Text |              Counters |              Random |
 | :---- | ------------------: | --------------------: | ------------------: |
-| 32 B  | 1.38 µs / 243.27 ns |    3.6 µs / 435.32 ns | 1.01 µs / 243.09 ns |
-| 1 KiB | 3.04 µs / 796.68 ns |     4.47 µs / 1.46 µs | 3.42 µs / 995.59 ns |
-| 1 MiB |  1.44 ms / 317.7 µs | 746.81 µs / 666.67 µs | 1.24 ms / 450.74 µs |
+| 32 B  |  1.4 µs / 239.64 ns |   3.59 µs / 438.87 ns | 1.01 µs / 240.63 ns |
+| 1 KiB | 3.03 µs / 815.81 ns |      4.55 µs / 1.5 µs |  3.5 µs / 995.56 ns |
+| 1 MiB | 1.43 ms / 307.06 µs | 755.27 µs / 654.71 µs | 1.24 ms / 433.75 µs |
 
 </details>
 
@@ -446,24 +451,24 @@ Each codec receives the same 1 MiB input and decodes its own frame. Bars scale t
 
 | Input        | Codec       |        Encode (MiB/s) |        Decode (MiB/s) |
 | :----------- | :---------- | --------------------: | --------------------: |
-| **Text**     | OpenZL auto |      694.1 `█████▌··` | **3147.6** `████████` |
-|              | Zstandard   | **1019.1** `████████` |      910.4 `██▍·····` |
-|              | gzip        |      302.4 `██▍·····` |     1646.2 `████▏···` |
-|              | zlib        |      302.5 `██▍·····` |     1763.8 `████▌···` |
-| **Counters** | OpenZL auto | **1339.0** `████████` | **1500.0** `████████` |
-|              | Zstandard   |      273.0 `█▋······` |      416.8 `██▎·····` |
-|              | gzip        |       66.4 `▍·······` |      387.8 `██▏·····` |
-|              | zlib        |       66.4 `▍·······` |      385.6 `██······` |
-| **Random**   | OpenZL auto |      806.1 `███████▏` | **2218.6** `████████` |
-|              | Zstandard   |  **897.6** `████████` |     1060.9 `███▉····` |
-|              | gzip        |       63.3 `▋·······` |     1446.1 `█████▎··` |
-|              | zlib        |       63.6 `▋·······` |     1540.6 `█████▌··` |
+| **Text**     | OpenZL auto |      699.2 `█████▋··` | **3256.7** `████████` |
+|              | Zstandard   |  **997.7** `████████` |      940.3 `██▎·····` |
+|              | gzip        |      303.0 `██▍·····` |     1683.1 `████▏···` |
+|              | zlib        |      301.3 `██▍·····` |     1775.8 `████▍···` |
+| **Counters** | OpenZL auto | **1324.0** `████████` | **1527.4** `████████` |
+|              | Zstandard   |      273.3 `█▋······` |      414.2 `██▏·····` |
+|              | gzip        |       66.4 `▍·······` |      384.0 `██······` |
+|              | zlib        |       66.3 `▍·······` |      386.1 `██······` |
+| **Random**   | OpenZL auto |      808.0 `██████▉·` | **2305.5** `████████` |
+|              | Zstandard   |  **937.1** `████████` |     1129.3 `███▉····` |
+|              | gzip        |       63.5 `▌·······` |     1588.7 `█████▌··` |
+|              | zlib        |       63.6 `▌·······` |     1647.6 `█████▊··` |
 
 **Inputs** · Repeated sensor text, consecutive little-endian 32-bit integers and pseudorandom bytes (seed 421).
 
 **Settings** · OpenZL uses checksums and 4-byte records. Standalone Zstandard uses `archive` level 3 without a checksum. gzip and zlib use the `dart:io` defaults.
 
-> Measured on 16 logical processors; windows "Windows 10 Pro for Workstations" 10.0 (Build 19045); Dart 3.14.3 (stable) (Tue Dec 8 00:01:08 2026 -0800) on "windows_x64", AOT; peak memory 148 MiB
+> Measured on 16 logical processors; windows "Windows 10 Pro for Workstations" 10.0 (Build 19045); Dart 3.14.3 (stable) (Tue Dec 8 00:01:08 2026 -0800) on "windows_x64", AOT; peak memory 154 MiB
 
 <!-- end BENCHMARK.md -->
 
@@ -483,7 +488,7 @@ cc -I"$REF/include" -I"$REF/src" tool/reference.c "$REF/libopenzl.a" \
 dart run tool/check_reference.dart build/reference
 ```
 
-It prints `Verified 27 C fixtures and 336 Dart frames.` The three arguments
+It prints `Verified 58 C fixtures and 336 Dart frames.` The three arguments
 to the C program select a graph, frame version and checksum flags, and it
 reads and writes hex. For example, `echo 616263 | build/reference 0 28 3`
 writes the stored frame for `abc` with both checksums. A graph of `-1`

@@ -88,6 +88,161 @@ Uint8List _frame(
   ]);
 }
 
+// The C library's Field LZ frame of 48 bytes from records of 2 bytes,
+// without checksums, with parts replaced: the seven transforms' header
+// sizes and [headers], the [distances] to their outputs, and the stored
+// streams. Three conversions read 32-bit integers, two read records.
+Uint8List _fieldLz({
+  String headerSizes = '000000000000',
+  String headers = '020202020218',
+  String distances = '44440400',
+  String matchExtras = '03000000',
+  String offsets = '04000000',
+  String tokens = 'd303',
+  String literals = '0102030405060708',
+}) {
+  final streams = [matchExtras, '', offsets, tokens, literals];
+  return fromHex(
+    'dca5b1d70001310805000a85c260c014003f${headerSizes}0000$distances'
+    '${streams.map((s) => _varint(s.length ~/ 2)).expand((b) => b).map((b) => b.toRadixString(16).padLeft(2, '0')).join()}'
+    '$headers${streams.join()}00',
+  );
+}
+
+// A version 28 frame of [size] bytes in one block, without checksums:
+// [nodes] in decoder order, as ID, header, output distance and number of
+// variable inputs, over the [stored] streams.
+Uint8List _graph(
+  List<(int, List<int>, int, int)> nodes,
+  List<List<int>> stored,
+  int size,
+) {
+  final n = nodes.length, bytes = (n + 7) ~/ 8;
+  final width = (stored.length + n - 1).bitLength;
+  return Uint8List.fromList([
+    ...[220, 165, 177, 215, 0, 1, ..._varint(size + 1)],
+    ...[..._varint(n + 1), ..._varint(stored.length)],
+    ...List.filled(bytes, 0), // No custom IDs.
+    ..._pack([for (final (id, _, _, _) in nodes) id], 7),
+    ..._pack([for (final (_, h, _, _) in nodes) h.isEmpty ? 0 : 1], 1),
+    for (final (_, h, _, _) in nodes)
+      if (h.isNotEmpty) ..._varint(h.length - 1),
+    ..._pack([for (final (_, _, _, vo) in nodes) vo == 0 ? 0 : 1], 1),
+    for (final (_, _, _, vo) in nodes)
+      if (vo != 0) ..._varint(vo - 1),
+    ...List.filled(bytes, 0), // One output each.
+    ..._pack([for (final (_, _, d, _) in nodes) d], width),
+    for (final s in stored) ..._varint(s.length),
+    for (final (_, h, _, _) in nodes) ...h,
+    for (final s in stored) ...s,
+    0,
+  ]);
+}
+
+// [values] of [bits] bits each, low bits first.
+List<int> _pack(List<int> values, int bits) {
+  final out = <int>[];
+  var acc = 0, used = 0;
+  for (final v in values) {
+    acc |= v << used;
+    for (used += bits; used >= 8; used -= 8) {
+      out.add(acc & 255);
+      acc >>>= 8;
+    }
+  }
+  return used > 0 ? (out..add(acc)) : out;
+}
+
+// Quantized integers: [codes] as integers of [width] bytes, and [bits].
+Uint8List _quantize(
+  List<int> codes,
+  List<int> bits, {
+  int id = 25,
+  int width = 1,
+  List<int> header = const [],
+  int size = 4,
+}) =>
+    _graph(
+      [
+        (10, [width.bitLength - 1], 1, 0),
+        (id, header, 0, 0),
+        (9, [], 0, 0)
+      ],
+      [codes, bits],
+      size,
+    );
+
+// FSE of [size] bytes: Zstandard normalized [counts], read by transform 52,
+// and [bits], with the [header] of states and size.
+Uint8List _fse(List<int> counts, List<int> bits, List<int> header, int size) =>
+    _graph(
+      [
+        (52, [], 1, 0),
+        (49, header, 0, 0),
+      ],
+      [counts, bits],
+      size,
+    );
+
+// FSE with counts given as 16-bit integers instead.
+Uint8List _fseTable(List<int> counts, List<int> bits, int size) => _graph(
+      [
+        (10, [1], 1, 0),
+        (49, [2, size], 0, 0),
+      ],
+      [
+        [
+          for (final c in counts) ...[c & 255, (c >> 8) & 255]
+        ],
+        bits,
+      ],
+      size,
+    );
+
+// Huffman of [size] bytes, or with [wide] 16-bit symbols: byte [weights]
+// and [bits], with the [header] of flags and size.
+Uint8List _huffman(
+  List<int> weights,
+  List<int> bits,
+  int size, {
+  List<int>? header,
+  bool wide = false,
+}) =>
+    _graph(
+      [
+        (10, [0], 1, 0),
+        (wide ? 51 : 50, header ?? [0, wide ? size ~/ 2 : size], 0, 0),
+        if (wide) (5, [], 0, 0),
+      ],
+      [weights, bits],
+      size,
+    );
+
+// Tokenized integers, or with [id] 36 records: the [alphabet] and the
+// [indices], each through a conversion node of ID and header.
+Uint8List _tokens(
+  List<int> alphabet,
+  List<int> indices,
+  int size, {
+  int id = 37,
+  (int, List<int>) alphabetNode = (10, const [1]),
+  (int, List<int>) indexNode = (10, const [0]),
+}) =>
+    _graph(
+      [
+        (indexNode.$1, indexNode.$2, 1, 0),
+        (alphabetNode.$1, alphabetNode.$2, 1, 0),
+        (id, [], 0, 0),
+        (id == 37 ? 9 : 5, [], 0, 0),
+      ],
+      [indices, alphabet],
+      size,
+    );
+
+// Transform [id] of two stored streams, the second its first input.
+Uint8List _join(int id, List<int> second, List<int> first, int size) =>
+    _graph([(id, [], 0, 0)], [second, first], size);
+
 List<int> _le32(int n) => [for (var i = 0; i < 32; i += 8) (n >>> i) & 255];
 
 List<int> _varint(int n) {
@@ -133,7 +288,266 @@ void main() {
       (fromHex('dca5b1d700018080808010'), 'Oversized varint'),
       (fromHex('dca5b1d7040101914e'), 'Comment too long'),
       (fromHex('dca5b1d702010400'), 'Invalid header checksum'),
-      (fromHex('dca5b1d70001040202'), 'Unsupported block layout'),
+      // One transform of one input, and two stored streams.
+      (fromHex('dca5b1d700010402020000000000'), 'Unsupported block layout'),
+      (_fieldLz(distances: '44440401'), 'Invalid stream distance'),
+      (_fieldLz(distances: '44440500'), 'Invalid stream distance'),
+      (_fieldLz(headers: '010202020218'), 'Invalid transform input'),
+      (
+        _fieldLz(headers: '020202020318', literals: '010203040506070809'),
+        'Invalid transform input',
+      ),
+      (
+        _fieldLz(headerSizes: '000000000001', headers: '0202020202181800'),
+        'Invalid transform parameter',
+      ),
+      (
+        _fieldLz(headerSizes: '000000000002', headers: '0202020202c0b802'),
+        'OpenZL output exceeds limit',
+      ),
+      (_fieldLz(headers: '020202020210'), 'Invalid Field LZ size'),
+      (_fieldLz(offsets: '05000000'), 'Invalid Field LZ offset'),
+      (_fieldLz(offsets: '00000000'), 'Invalid Field LZ offset'),
+      (
+        _fieldLz(tokens: 'd703', matchExtras: '02000000'),
+        'Invalid Field LZ literals',
+      ),
+      (_fieldLz(tokens: 'ff03'), 'Invalid Field LZ sequences'),
+      (_fieldLz(offsets: '0400000004000000'), 'Invalid Field LZ sequences'),
+      (_quantize([32], []), 'Invalid quantized code'),
+      (_quantize([44], [], id: 26), 'Invalid quantized code'),
+      (_quantize([9], [0]), 'Truncated quantized bits'),
+      (_quantize([0, 0], [], width: 2), 'Invalid transform input'),
+      (_quantize([0, 0], []), 'OpenZL output exceeds limit'),
+      (_quantize([0], [], header: [0]), 'Unexpected transform header'),
+      (
+        _graph(
+          [(30, [], 0, 0)],
+          [
+            [1, 2],
+            [3],
+          ],
+          3,
+        ),
+        'Invalid split streams',
+      ),
+      (
+        _graph(
+          [(30, [], 0, 0)],
+          [List.filled(40000, 0), List.filled(40000, 0)],
+          3,
+        ),
+        'OpenZL output exceeds limit',
+      ),
+      (
+        _graph(
+          [
+            (10, [0], 1, 0),
+            (4, [], 0, 2)
+          ],
+          [
+            [1],
+            [2],
+          ],
+          2,
+        ),
+        'Invalid transform input',
+      ),
+      (
+        _graph(
+          [
+            (4, [0], 0, 1)
+          ],
+          [
+            [1],
+          ],
+          1,
+        ),
+        'Unexpected transform header',
+      ),
+      (_graph([(30, [], 0, 2)], [], 2), 'Unsupported block layout'),
+      (_graph([(4, [], 0, 0)], [], 1), 'Invalid transform input'),
+      (_graph([(4, [], 0, 100001)], [], 1), 'Too many OpenZL streams'),
+      (
+        _graph([(4, [], 1, 60000), (4, [], 0, 60000)], [], 1),
+        'Too many OpenZL streams',
+      ),
+      // FSE: counts 16 and 16 over 32 states, each symbol one bit.
+      (_fse([0x0b], [1], [2, 2], 2), 'Invalid FSE counts'),
+      (_fse([0x10, 0x3f, 0], [0, 4], [2, 2], 2), 'Invalid FSE counts'),
+      (_fse([0x10, 0x3f], [0, 4], [3, 2], 2), 'Invalid entropy header'),
+      (_fse([0x10, 0x3f], [0, 4], [2, 3], 3), 'Invalid FSE bitstream'),
+      (_fse([0x10, 0x3f], [0, 0, 16], [2, 2], 2), 'Invalid FSE bitstream'),
+      (_fse([0x10, 0x3f], [], [2, 2], 2), 'Invalid entropy bitstream'),
+      (_fse([0x10, 0x3f], [4, 0], [2, 2], 2), 'Invalid entropy bitstream'),
+      (_fseTable([32], [1], 2), 'Invalid FSE counts'),
+      (_fseTable([-2, 34], [1], 2), 'Invalid FSE counts'),
+      (_fseTable([16, 15], [1], 2), 'Invalid FSE counts'),
+      (_fseTable([8, 8], [1], 2), 'Invalid FSE counts'),
+      (
+        fromHex(
+          'cea5b1d7008000000002020000740c02010001142a028013f0ffff4d04fe2602'
+          'ffffffff5396aaaaf0cf0fd878963cc251c979e3cdc369c38c63498189718593'
+          'd77d09afb7bf220d338e250526c6154e5ef725f201',
+        ),
+        'Entropy coding requires version 15',
+      ),
+      // Huffman: weights 1 and 1 give two codes of one bit.
+      (_huffman([1, 1], [0x0d], 2), 'Invalid Huffman bitstream'),
+      (_huffman([1], [5], 2), 'Invalid Huffman weights'),
+      (_huffman([13, 1], [5], 2), 'Invalid Huffman weights'),
+      (_huffman([1, 0, 0], [5], 2), 'Invalid Huffman weights'),
+      (_huffman([1, 1, 1], [5], 2), 'Invalid Huffman weights'),
+      (_huffman([12, 12, 12, 12], [5], 2), 'Invalid Huffman weights'),
+      (_huffman([1, 1], [5], 2, header: [0]), 'Invalid entropy header'),
+      (
+        _huffman([1, 1], [5], 2, header: List.filled(10, 0)),
+        'Invalid entropy header',
+      ),
+      (_huffman([1, 1], [5], 1, header: [0, 1]), 'Invalid entropy header'),
+      (
+        _huffman([1, 1], [5], 2, header: [0, 255, 255, 255, 255]),
+        'OpenZL output exceeds limit',
+      ),
+      (
+        _huffman([1, 1], List.filled(9, 1), 8, header: [1, 8]),
+        'Invalid Huffman streams',
+      ),
+      (
+        _huffman([1, 1], List.filled(10, 1), 5, header: [1, 5]),
+        'Invalid Huffman streams',
+      ),
+      (
+        _huffman([1, 1], [255, 255, 0, 0, 0, 0, 1, 1, 1, 1], 8, header: [1, 8]),
+        'Invalid Huffman streams',
+      ),
+      (
+        _graph(
+          [
+            (10, [1], 1, 0),
+            (50, [0, 2], 0, 0),
+          ],
+          [
+            [1, 0, 1, 0],
+            [5],
+          ],
+          2,
+        ),
+        'Invalid transform input',
+      ),
+      // 16-bit Huffman: each stream starts with its symbols and bytes.
+      (_huffman([1, 1], [1, 2, 3], 4, wide: true), 'Invalid Huffman streams'),
+      (
+        _huffman([1, 1], [2, 0, 0, 0, 5, 0, 0, 0, 5], 4, wide: true),
+        'Invalid Huffman streams',
+      ),
+      (
+        _huffman([1, 1], [3, 0, 0, 0, 1, 0, 0, 0, 5], 4, wide: true),
+        'Invalid Huffman streams',
+      ),
+      (
+        _huffman([1, 1], [2, 0, 0, 0, 1, 0, 0, 0, 13], 4, wide: true),
+        'Invalid Huffman bitstream',
+      ),
+      (
+        _huffman([1, 1], [1, 0, 0, 0, 1, 0, 0, 0, 3], 4, wide: true),
+        'Invalid Huffman streams',
+      ),
+      (
+        _huffman([1, 1], [2, 0, 0, 0, 1, 0, 0, 0, 5, 0], 4, wide: true),
+        'Invalid Huffman streams',
+      ),
+      // Flatpack: an alphabet, then indices of as few bits as it needs.
+      (_join(29, [1, 0], [1, 2], 8), 'Invalid flatpack'),
+      (_join(29, [8], [1, 2, 3, 4], 1), 'Invalid flatpack'),
+      (_join(29, [7], [1, 2, 3], 1), 'Invalid flatpack'),
+      (_join(29, [1], List.filled(257, 0), 1), 'Invalid flatpack'),
+      (
+        _join(29, List.filled(9000, 1), [0, 1], 1),
+        'OpenZL output exceeds limit',
+      ),
+      // Tokenization: an alphabet, then indices into it.
+      (_tokens([1, 0, 2, 0], [2], 2), 'Invalid token index'),
+      (
+        _tokens([1, 0, 2, 0], [0, 0, 0, 0, 1, 0, 0, 0], 2,
+            indexNode: (10, [3])),
+        'Invalid token index',
+      ),
+      (
+        _tokens([1, 0, 2, 0], [0], 2, indexNode: (6, [1])),
+        'Invalid transform input',
+      ),
+      (_tokens([1, 0, 2, 0], [0], 2, id: 36), 'Invalid transform input'),
+      (
+        _tokens([1, 0, 2, 0], List.filled(40000, 0), 2),
+        'OpenZL output exceeds limit',
+      ),
+      // N-way splits: no segments and a width, or segments alike.
+      (
+        _graph([
+          (48, [0], 0, 0)
+        ], [], 0),
+        'Invalid transform parameter'
+      ),
+      (
+        _graph([
+          (40, [1, 0], 0, 0)
+        ], [], 0),
+        'Invalid transform parameter'
+      ),
+      (
+        _graph([
+          (48, [3], 0, 0)
+        ], [], 0),
+        'Invalid element width'
+      ),
+      (
+        _graph([
+          (40, [2], 0, 0)
+        ], [], 0),
+        'Invalid element width'
+      ),
+      (
+        _graph(
+          [
+            (40, [0], 0, 2)
+          ],
+          [
+            [1],
+            [2],
+          ],
+          2,
+        ),
+        'Unexpected transform header',
+      ),
+      (
+        _graph(
+          [
+            (10, [0], 1, 0),
+            (40, [], 0, 2)
+          ],
+          [
+            [1],
+            [2],
+          ],
+          2,
+        ),
+        'Invalid transform input',
+      ),
+      (
+        _graph(
+          [(40, [], 0, 2)],
+          [List.filled(40000, 0), List.filled(40000, 0)],
+          3,
+        ),
+        'OpenZL output exceeds limit',
+      ),
+      (
+        fromHex(
+          'caa5b1d71400000002040000440100010300050505050414243444031323334302122232420111213141',
+        ),
+        'OpenZL transform 4 requires version 11',
+      ),
       (fromHex('dca5b1d7000104020101'), 'Unsupported OpenZL graph'),
       (fromHex('dca5b1d700010400'), 'Incorrect output size'),
       (fromHex('dca5b1d70001010101000000'), 'Trailing bytes'),
@@ -365,6 +779,55 @@ void main() {
         }
       }
     });
+  });
+  test('a transpose split into one stream relabels it', () {
+    // The C decoder accepts the frame.
+    final frame = _graph(
+      [(4, [], 0, 1), (5, [], 0, 0)],
+      [
+        [97, 98, 99],
+      ],
+      3,
+    );
+    expect(openzl.decode(frame), [97, 98, 99]);
+  });
+  test('the smallest entropy streams decode', () {
+    // Two FSE states, read as ten bits and not advanced.
+    expect(openzl.decode(_fse([0x10, 0x3f], [0, 4], [2, 2], 2)), [0, 0]);
+    // Codes 0 and 1, read from the top bit down.
+    expect(openzl.decode(_huffman([1, 1], [5], 2)), [0, 1]);
+    expect(
+      openzl.decode(
+        _huffman([1, 1], [2, 0, 0, 0, 1, 0, 0, 0, 5], 4, wide: true),
+      ),
+      [0, 0, 1, 0],
+    );
+    expect(openzl.decode(_join(29, [10], [97, 98], 3)), [97, 98, 97]);
+    expect(openzl.decode(_join(29, [], [97, 98], 0)), isEmpty);
+  });
+  test('tokens of bytes decode', () {
+    final frame = _tokens([97, 98], [1, 0, 1], 3, alphabetNode: (10, [0]));
+    expect(openzl.decode(frame), [98, 97, 98]);
+  });
+  test('tokens of 3-byte records decode', () {
+    final frame = _tokens(
+      [97, 98, 99, 100, 101, 102],
+      [1, 0, 1],
+      9,
+      id: 36,
+      alphabetNode: (6, [3]),
+    );
+    expect(openzl.decode(frame), [100, 101, 102, 97, 98, 99, 100, 101, 102]);
+  });
+  test('an n-way split with no segments is empty', () {
+    expect(openzl.decode(_graph([(40, [], 0, 0)], [], 0)), isEmpty);
+    expect(
+      openzl.decode(_graph([
+        (48, [4], 0, 0),
+        (9, [], 0, 0)
+      ], [], 0)),
+      isEmpty,
+    );
   });
   test('a block is required even for empty content', () {
     // The C decoder rejects a bare end marker, but allows an empty block.

@@ -23,12 +23,14 @@ lib/
       converter.dart     ByteConverter, the base of both converters
       checksum.dart      the low 32 bits of XXH3
     algorithms/          one transform family per file, both directions
-      bitpack.dart  unpack.dart  constant.dart  delta.dart
-      lz4.dart  transpose.dart  zstd.dart
+      bitpack.dart  unpack.dart  constant.dart  delta.dart  lz4.dart
+      transpose.dart  zstd.dart  field_lz.dart  quantize.dart
+      bits.dart  fse.dart  huffman.dart  tokenize.dart
     encoding/            the encoder's own steps
       header.dart  block.dart  plan.dart  select.dart  numeric.dart
     decoding/            the decoder's own steps
-      header.dart  block.dart  nodes.dart  restore.dart  transforms.dart
+      header.dart  block.dart  nodes.dart  restore.dart  join.dart
+      transforms.dart
 ```
 
 Every file is a library of its own, imported by relative path. Only the
@@ -83,14 +85,20 @@ early when it cannot beat it.
 Inside `readBlock`:
 
 - `readPayload` (`decoding/nodes.dart`) reads the transform table and
-  checks that the graph is a linear chain of standard transforms: the
-  custom, variable-output and multiple-input flags must be zero and every
-  stream distance one.
+  the block's streams. The custom and multiple-output flags must be zero,
+  and only the splits may take a variable number of inputs. Each transform reads the streams after those of the
+  one before it and writes one later, unused stream; the stored streams
+  fill the rest, and the last stream is the block.
 - The block checksum is verified over the compressed bytes before any
   transform runs.
-- `restoreBlock` (`decoding/restore.dart`) undoes the transforms from
-  first to last. It tracks each stream's kind (serial, numeric or struct) and
-  element width, so a transform only receives the input it can take.
+- `readBlock` then undoes the transforms from first to last. A chain over
+  one stored stream updates one stream in place. Otherwise each transform
+  receives its inputs in reverse order, as the C library hands them over,
+  and its output goes to its stream. `restoreNode`
+  (`decoding/restore.dart`) and `restoreJoin` (`decoding/join.dart`),
+  for transforms that read several streams, track each stream's kind
+  (serial, numeric or struct) and element width, so a transform only
+  receives the input it can take.
 - Each transform lives in `decoding/transforms.dart` as a `restore...`
   function that checks the version and the private header, then calls the
   algorithm in `algorithms/`.
@@ -105,8 +113,8 @@ Three rules keep a hostile frame from costing more than its output limit:
 - **Check before allocating.** Every size read from the frame goes through
   `checkOutputSize` (`core/limits.dart`) against what is left of the
   output limit, before any buffer of that size exists. This holds for
-  intermediate streams too: a transform's output can never exceed the
-  remaining output.
+  intermediate streams too: a transform's output can exceed the remaining
+  output by at most 64 KiB, room for the largest table of Huffman weights.
 - **Charge the work.** Each transform that writes a new buffer charges its
   length plus 4 KiB to the frame's `WorkBudget`, which starts at eight
   times the declared output plus 64 KiB. A chain of cheap transforms cannot

@@ -145,7 +145,7 @@ If a task requires breaking one, the task is wrong: stop and say so.
    allocating or expanding; keep every intermediate stream within the
    remaining output limit. Reject unsupported or corrupt frames with
    `FormatException` and invalid API arguments with `ArgumentError`.
-3. **SDK floor 3.0.0**,The floor also fixes the formatter style. Never
+3. **SDK floor 3.0.0**. The floor also fixes the formatter style. Never
    raise the SDK constraint to make an error go away.
 4. **The web is first-class.** On JavaScript, ints are 53-bit doubles and
    bitwise operations are 32-bit: keep products below 2^53 and shifted

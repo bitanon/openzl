@@ -8,6 +8,60 @@
 
 static int graph, version, flags;
 
+// Field LZ on records of `width` bytes, its five outputs stored.
+static ZL_GraphID fieldLz(ZL_Compressor* c, int width) {
+    ZL_GraphID const lz = ZL_Compressor_registerStaticGraph_fromNode(c,
+            ZL_NODE_FIELD_LZ,
+            ZL_GRAPHLIST(ZL_GRAPH_STORE, ZL_GRAPH_STORE, ZL_GRAPH_STORE,
+                    ZL_GRAPH_STORE, ZL_GRAPH_STORE));
+    ZL_RESULT_OF(ZL_NodeID) const node =
+            ZL_Compressor_parameterizeConvertSerialToStructNode(c, width);
+    if (ZL_RES_isError(node)) return ZL_GRAPH_ILLEGAL;
+    return ZL_Compressor_registerStaticGraph_fromNode1o(c, ZL_RES_value(node), lz);
+}
+
+// `node`, with two outputs, both stored.
+static ZL_GraphID stored2(ZL_Compressor* c, ZL_NodeID node) {
+    return ZL_Compressor_registerStaticGraph_fromNode(c, node,
+            ZL_GRAPHLIST(ZL_GRAPH_STORE, ZL_GRAPH_STORE));
+}
+
+// Records of `width` bytes, split into one stored stream per byte.
+static ZL_GraphID split(ZL_Compressor* c, int width) {
+    ZL_GraphID const columns = ZL_Compressor_registerStaticGraph_fromNode(c,
+            ZL_NODE_TRANSPOSE_SPLIT, ZL_GRAPHLIST(ZL_GRAPH_STORE));
+    ZL_RESULT_OF(ZL_NodeID) const node =
+            ZL_Compressor_parameterizeConvertSerialToStructNode(c, width);
+    if (ZL_RES_isError(node)) return ZL_GRAPH_ILLEGAL;
+    return ZL_Compressor_registerStaticGraph_fromNode1o(c, ZL_RES_value(node), columns);
+}
+
+// Field LZ on records of `width` bytes: split literals, tokens as integers,
+// quantized offsets and lengths, all stored.
+static ZL_GraphID fieldLzCoded(ZL_Compressor* c, int width) {
+    ZL_GraphID const literals = ZL_Compressor_registerStaticGraph_fromNode(c,
+            ZL_NODE_TRANSPOSE_SPLIT, ZL_GRAPHLIST(ZL_GRAPH_STORE));
+    ZL_GraphID const tokens = ZL_Compressor_registerStaticGraph_fromNode1o(c,
+            ZL_NODE_INTERPRET_TOKEN_AS_LE, ZL_GRAPH_STORE);
+    ZL_GraphID const offsets = stored2(c, ZL_NODE_QUANTIZE_OFFSETS);
+    ZL_GraphID const lengths = stored2(c, ZL_NODE_QUANTIZE_LENGTHS);
+    ZL_GraphID const lz = ZL_Compressor_registerStaticGraph_fromNode(c,
+            ZL_NODE_FIELD_LZ,
+            ZL_GRAPHLIST(literals, tokens, offsets, lengths, lengths));
+    ZL_RESULT_OF(ZL_NodeID) const node =
+            ZL_Compressor_parameterizeConvertSerialToStructNode(c, width);
+    if (ZL_RES_isError(node)) return ZL_GRAPH_ILLEGAL;
+    return ZL_Compressor_registerStaticGraph_fromNode1o(c, ZL_RES_value(node), lz);
+}
+
+// Records of width bytes into `graph`.
+static ZL_GraphID records(ZL_Compressor* c, int width, ZL_GraphID graph) {
+    ZL_RESULT_OF(ZL_NodeID) const node =
+            ZL_Compressor_parameterizeConvertSerialToStructNode(c, width);
+    if (ZL_RES_isError(node)) return ZL_GRAPH_ILLEGAL;
+    return ZL_Compressor_registerStaticGraph_fromNode1o(c, ZL_RES_value(node), graph);
+}
+
 static ZL_GraphID build(ZL_Compressor* c) {
     ZL_Compressor_setParameter(c, ZL_CParam_formatVersion, version);
     ZL_Compressor_setParameter(c, ZL_CParam_contentChecksum,
@@ -28,6 +82,39 @@ static ZL_GraphID build(ZL_Compressor* c) {
         case 6: return ZL_Compressor_registerStaticGraph_fromPipelineNodes1o(c,
                 ZL_NODELIST(ZL_NODE_INTERPRET_AS_LE32, ZL_NODE_DELTA_INT),
                 ZL_GRAPH_CONSTANT);
+        case 8: case 9: case 10: case 11: return fieldLz(c, 1 << (graph - 8));
+        case 12: return ZL_Compressor_registerStaticGraph_fromNode1o(c,
+                ZL_NODE_INTERPRET_AS_LE32, stored2(c, ZL_NODE_QUANTIZE_OFFSETS));
+        case 13: return ZL_Compressor_registerStaticGraph_fromNode1o(c,
+                ZL_NODE_INTERPRET_AS_LE32, stored2(c, ZL_NODE_QUANTIZE_LENGTHS));
+        case 14: return split(c, 4);
+        case 15: case 16: case 17: return fieldLzCoded(c, 1 << (graph - 14));
+        case 18: case 19: case 20:
+            return records(c, 1 << (graph - 17), ZL_GRAPH_FIELD_LZ);
+        case 21: return ZL_GRAPH_HUFFMAN;
+        case 22: return ZL_GRAPH_FSE;
+        case 23: return records(c, 2, ZL_GRAPH_HUFFMAN);
+        case 24: {
+            ZL_RESULT_OF(ZL_GraphID) const tokens = ZL_Compressor_buildTokenizeGraph(
+                    c, ZL_Type_numeric, false, ZL_GRAPH_STORE, ZL_GRAPH_STORE);
+            if (ZL_RES_isError(tokens)) return ZL_GRAPH_ILLEGAL;
+            return ZL_Compressor_registerStaticGraph_fromNode1o(c,
+                    ZL_NODE_INTERPRET_AS_LE16, ZL_RES_value(tokens));
+        }
+        case 25: case 26: case 27: {
+            // Two segments, the first of two elements: records of 4 bytes,
+            // 32-bit integers or bytes.
+            static const size_t sizes[] = { 2, 0 };
+            ZL_Type const type = graph == 25 ? ZL_Type_struct
+                    : graph == 26 ? ZL_Type_numeric : ZL_Type_serial;
+            ZL_GraphID const stores[] = { ZL_GRAPH_STORE, ZL_GRAPH_STORE };
+            ZL_GraphID const parts =
+                    ZL_Compressor_registerSplitGraph(c, type, sizes, stores, 2);
+            if (graph == 27) return parts;
+            if (graph == 26) return ZL_Compressor_registerStaticGraph_fromNode1o(c,
+                    ZL_NODE_INTERPRET_AS_LE32, parts);
+            return records(c, 4, parts);
+        }
         default: return ZL_GRAPH_COMPRESS_GENERIC;
     }
 }

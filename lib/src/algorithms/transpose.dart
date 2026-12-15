@@ -17,3 +17,21 @@ Uint8List transposeBytes(Uint8List data, int width) {
   }
   return out;
 }
+
+/// Joins [columns], the bytes at each position of the records, into
+/// records as wide as the number of columns. The columns must be equally
+/// long.
+Uint8List joinColumns(List<Uint8List> columns) {
+  final width = columns.length, count = columns[0].length;
+  final out = Uint8List(count * width);
+  for (var column = 0; column < width; column++) {
+    final bytes = columns[column];
+    if (bytes.length != count) {
+      throw const FormatException('Invalid split streams');
+    }
+    for (var i = 0, p = column; i < count; i++, p += width) {
+      out[p] = bytes[i];
+    }
+  }
+  return out;
+}
