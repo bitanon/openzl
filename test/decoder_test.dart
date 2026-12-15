@@ -315,6 +315,31 @@ Uint8List _pivco(
 // Weights of a code of symbol 0 in one bit and 1 and 2 in two.
 const _three = [2, 1, 1];
 
+// Partitioned integers of [size] bytes: the [buckets], bytes or integers
+// of [bucketWidth] bytes, and the [offsets] in them, with [header].
+Uint8List _partition(
+  List<int> buckets,
+  List<int> offsets,
+  List<int> header,
+  int size, {
+  int bucketWidth = 1,
+}) =>
+    _graph(
+      [
+        (10, [bucketWidth.bitLength - 1], 1, 0),
+        (64, header, 0, 0),
+        (9, [], 0, 0),
+      ],
+      [buckets, offsets],
+      size,
+    );
+
+// 16-bit integers from 10 in partitions of 4, 8 and 4 values.
+const _ranges = [1, 10, 4, 8, 4];
+
+// 2^64 - 1 as a varint.
+const _max64 = [255, 255, 255, 255, 255, 255, 255, 255, 255, 1];
+
 // Transform [id] of two stored streams, the second its first input.
 Uint8List _join(int id, List<int> second, List<int> first, int size) =>
     _graph([(id, [], 0, 0)], [second, first], size);
@@ -842,6 +867,45 @@ void main() {
         _pivco([2, 0, 1, 0, 1, 0], [0x36, 1, 6], [6], 6, width: 2),
         'Invalid transform input',
       ),
+      // Partitioning: a preset, or the first value and 1 to 256 sizes, none
+      // zero, summing to at most 2^64; a byte naming each partition.
+      (_partition([0], [], [], 1), 'Invalid partition header'),
+      (_partition([0], [], [0x1c], 1), 'Invalid partition header'),
+      (_partition([0], [], [1, 0x80], 2), 'Truncated OpenZL frame'),
+      (_partition([0], [], [0x28], 1), 'Invalid partition header'),
+      (_partition([0], [], [0x28, 0], 1), 'Invalid partition header'),
+      (_partition([0], [], [0x28, 3], 1), 'Invalid partition header'),
+      (
+        _partition([0], [], [0x28, ...List.filled(96, 0), 8], 1),
+        'Invalid partition header',
+      ),
+      (_partition([0], [], [0x28, 1], 1), 'Invalid partition header'),
+      (
+        _partition([0], [], [8, ...List.filled(257, 1)], 1),
+        'Invalid partition header',
+      ),
+      (_partition([0], [], [8], 1), 'Invalid partition header'),
+      (_partition([0], [], [8, 5], 1), 'Invalid partition header'),
+      (_partition([0], [], [8, 1, 0], 1), 'Invalid partition header'),
+      (
+        _partition([0], [], [8, ..._max64, 1, 1], 1),
+        'Invalid partition header',
+      ),
+      (_partition([0], [], [0, 2, ..._max64], 1), 'Invalid partition header'),
+      (_partition([0, 1, 3, 1], [0x2e, 0], _ranges, 8), 'Invalid partition'),
+      (
+        _partition([0, 1, 2, 1], [0x2e], _ranges, 8),
+        'Invalid partition offsets',
+      ),
+      (
+        _partition([0, 0, 1, 0, 2, 0, 1, 0], [0x2e, 0], _ranges, 8,
+            bucketWidth: 2),
+        'Invalid transform input',
+      ),
+      (
+        _partition(List.filled(9000, 0), [], [3, 1, 1], 8),
+        'OpenZL output exceeds limit',
+      ),
     ];
     for (final (i, (data, message)) in cases.indexed) {
       test('$i $message', () {
@@ -1194,6 +1258,70 @@ void main() {
     expect(
       openzl.decode(_pivco([...List.filled(255, 0), 1], [], [5], 5)),
       List.filled(5, 255),
+    );
+  });
+  test('partitioned integers decode', () {
+    // Offsets of 2, 3, 2 and 3 bits; unused bytes after them are ignored.
+    for (final offsets in [
+      [0x2e, 0],
+      [0x2e, 0, 0xff],
+    ]) {
+      expect(
+        openzl.decode(_partition([0, 1, 2, 1], offsets, _ranges, 8)),
+        [12, 0, 17, 0, 23, 0, 14, 0],
+      );
+    }
+    // The offsets preset, for 32-bit integers, ignoring what follows it.
+    for (final header in [
+      [6],
+      [6, 0x99],
+    ]) {
+      expect(
+        openzl.decode(
+          _partition([0, 1, 5, 31], [0xcf, 255, 255, 255, 0x1f], header, 16),
+        ),
+        [1, 0, 0, 0, 3, 0, 0, 0, 39, 0, 0, 0, 255, 255, 255, 255],
+      );
+    }
+    // The lengths preset for bytes, and the 16-bit preset.
+    expect(
+      openzl.decode(_partition([0, 15, 16, 17], [0x13, 0], [0x0c], 4)),
+      [0, 15, 19, 33],
+    );
+    expect(
+      openzl.decode(_partition([0, 1, 15], [0xfd, 255, 1], [0x15], 6)),
+      [1, 0, 2, 0, 255, 255],
+    );
+    // Two partitions of 2^63 from zero, as 6-bit logarithms.
+    expect(
+      openzl.decode(
+        _partition(
+          [1, 0],
+          [...List.filled(8, 255), 2, ...List.filled(7, 0)],
+          [0xeb, 255, 0x1f],
+          16,
+        ),
+      ),
+      [...List.filled(8, 255), 5, 0, 0, 0, 0, 0, 0, 0],
+    );
+    // 33-bit offsets from 2^32 - 1 carry into the high half.
+    expect(
+      openzl.decode(
+        _partition(
+          [0, 0],
+          [1, 0, 0, 0, 0xfe, 255, 255, 255, 3],
+          [3, 255, 255, 255, 255, 15, 128, 128, 128, 128, 32],
+          16,
+        ),
+      ),
+      [0, 0, 0, 0, 1, 0, 0, 0, 0xfe, 255, 255, 255, 2, 0, 0, 0],
+    );
+    // One partition from 1 up to 2^64, of 64-bit offsets, for bytes.
+    expect(
+      openzl.decode(
+        _partition([0], [0x41, 0, 0, 0, 0, 0, 0, 0], [0, 1, ..._max64], 1),
+      ),
+      [0x42],
     );
   });
   test('tokens of bytes decode', () {

@@ -32,15 +32,16 @@ The decoder reads versions 8 to 28, when the frame has:
   up to 64 bits, range packing, divide-by, sparse numbers, transpose,
   transpose split, n-way split, the little-endian numeric and struct
   conversions, LZ4, Zstandard, Field LZ, the quantization of offsets and
-  lengths, tokenization, flatpack, PIVCO Huffman, and Huffman and FSE:
-  standard transforms 15 to 17 up to version 14, and the transforms that
-  replaced them from version 15.
+  lengths, tokenization, flatpack, partitioning, PIVCO Huffman, and Huffman
+  and FSE: standard transforms 15 to 17 up to version 14, and the transforms
+  that replaced them from version 15.
 
 In C terms, frames made with `ZL_GRAPH_STORE`, `ZL_GRAPH_CONSTANT`,
 `ZL_GRAPH_BITPACK`, `ZL_GRAPH_LZ4`, `ZL_GRAPH_ZSTD`, `ZL_GRAPH_HUFFMAN`,
 `ZL_GRAPH_HUFFMAN_PIVCO`, `ZL_GRAPH_FSE`, `ZL_GRAPH_FIELD_LZ`,
-`ZL_GRAPH_TRANSFORMER_NUMERIC` on 16, 32 or 64-bit integers, pipelines
-of `ZL_NODE_INTERPRET_AS_LE32`, `ZL_NODE_DELTA_INT` and `ZL_NODE_ZIGZAG`
+`ZL_GRAPH_TRANSFORMER_NUMERIC` on 16, 32 or 64-bit integers,
+`ZL_GRAPH_PARTITION_BITPACK` on 16 or 32-bit integers, pipelines of
+`ZL_NODE_INTERPRET_AS_LE32`, `ZL_NODE_DELTA_INT` and `ZL_NODE_ZIGZAG`
 ending in bit packing or a constant, `ZL_NODE_TRANSPOSE_SPLIT`,
 `ZL_NODE_QUANTIZE_OFFSETS` and `ZL_NODE_QUANTIZE_LENGTHS`, tokenize and
 split graphs, and `ZL_NODE_FIELD_LZ` on records of 2, 4 or 8 bytes with
@@ -54,8 +55,8 @@ Frames that use any of these raise `FormatException: Unsupported ...` or a
 similar message:
 
 - other transforms that split a stream into several, such as dispatch;
-- the LZ and partition codecs (standard transforms 18, 19, 64 and 65),
-  which `ZL_GRAPH_LZ` and `ZL_GRAPH_PARTITION_BITPACK` write;
+- the LZ codec (standard transforms 18, 19 and 65), which `ZL_GRAPH_LZ`
+  writes;
 - custom transforms and trained dictionaries;
 - several inputs, or typed inputs, in one frame;
 - frames without a stated content size.
@@ -65,12 +66,16 @@ In particular, the C library's generic graph,
 always decode here. Pick one of the graphs above on the C side when the
 frames must be read by Dart.
 
+A corrupt partition stream can name a partition past the last one or run
+out of offset bits. The C library's answer then depends on the processor,
+or on memory it never wrote, so this decoder rejects such frames.
+
 ## How it is checked
 
 Expected bytes always come from the C library, never from this package's
 own output:
 
-- **Reference frames.** 79 frames written by the C library, in 14 format
+- **Reference frames.** 81 frames written by the C library, in 14 format
   versions from 8 to 28, with and without checksums, are fixtures in the
   tests. Each decodes to its original bytes, and the encoder reproduces 7
   of them byte for byte.

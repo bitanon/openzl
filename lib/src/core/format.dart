@@ -148,6 +148,11 @@ abstract final class TransformId {
   /// Compresses serial bytes with LZ4; its header is the original size.
   static const lz4 = 62;
 
+  /// Writes each integer as the range it falls in, a byte, and its offset
+  /// in that range, in a bitstream; its header holds the width and the
+  /// ranges.
+  static const partition = 64;
+
   /// Writes integers that mostly repeat one value as the distances between
   /// the others and the others, from version 26; its header holds the
   /// repeated value.

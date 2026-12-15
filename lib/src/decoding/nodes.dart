@@ -39,6 +39,7 @@ int inputCount(int id) => switch (id) {
       TransformId.tokenize ||
       TransformId.tokenizeNumeric ||
       TransformId.sparseNumbers ||
+      TransformId.partition ||
       TransformId.pivcoHuffman =>
         2,
       TransformId.transposeSplit2 => 2,

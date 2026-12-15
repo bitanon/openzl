@@ -66,16 +66,24 @@ Data restoreJoin(
       ..kind = kind
       ..width = width;
   }
-  if (id == TransformId.pivcoHuffman) {
-    // The weights, then the bits.
-    final weights = inputs[0];
-    if (weights.kind != Kind.numeric ||
-        weights.width != 1 ||
+  if (id == TransformId.pivcoHuffman || id == TransformId.partition) {
+    // Bytes, weights or partitions, then the bits.
+    final bytes = inputs[0];
+    if (bytes.kind != Kind.numeric ||
+        bytes.width != 1 ||
         inputs[1].kind != Kind.serial) {
       throw const FormatException('Invalid transform input');
     }
+    if (id == TransformId.partition) {
+      (data, width) =
+          restorePartition(bytes.bytes, inputs[1].bytes, header, limit);
+      budget.charge(data.length);
+      return Data(data)
+        ..kind = Kind.numeric
+        ..width = width;
+    }
     data = restorePivco(
-      weights.bytes,
+      bytes.bytes,
       inputs[1].bytes,
       header,
       version,

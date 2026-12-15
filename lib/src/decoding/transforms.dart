@@ -11,6 +11,7 @@ import '../algorithms/fse.dart';
 import '../algorithms/huffman.dart';
 import '../algorithms/legacy_entropy.dart';
 import '../algorithms/lz4.dart';
+import '../algorithms/partition.dart';
 import '../algorithms/pivco.dart';
 import '../algorithms/quantize.dart';
 import '../algorithms/range_pack.dart';
@@ -211,6 +212,20 @@ Uint8List restoreHuffman(
   return wide
       ? decodeHuffman16(table, bits, size, four)
       : decodeHuffman(table, bits, size, four);
+}
+
+/// Undoes partitioning: rebuilds integers from their [buckets] and the
+/// [offsets] in them, as [header] describes. Returns the bytes and their
+/// width.
+(Uint8List, int) restorePartition(
+  Uint8List buckets,
+  Uint8List offsets,
+  Uint8List header,
+  int limit,
+) {
+  final parts = readPartitions(header);
+  checkOutputSize(buckets.length * parts.width, limit);
+  return (unpartition(buckets, offsets, parts), parts.width);
 }
 
 /// Undoes PIVCO Huffman: decodes bytes from [bits] with the [weights] of
