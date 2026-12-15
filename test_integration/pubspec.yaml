@@ -1,6 +1,6 @@
 name: test_integration
 environment:
-  sdk: ^3.13.5
+  sdk: ^3.0.0
 
 dependencies:
   openzl:
