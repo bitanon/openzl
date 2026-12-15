@@ -6,6 +6,7 @@
 #include "openzl/zl_compressor.h"
 #include "openzl/zl_decompress.h"
 #include "openzl/codecs/zl_conversion.h"
+#include "openzl/codecs/zl_float_deconstruct.h"
 #include "openzl/codecs/zl_lz.h"
 #include "openzl/codecs/zl_partition.h"
 #include "openzl/codecs/zl_split_by_struct.h"
@@ -152,6 +153,16 @@ static ZL_GraphID build(ZL_Compressor* c) {
         case 40: return records(c, 4,
                 ZL_Compressor_registerStaticGraph_fromNode1o(c,
                         ZL_NODE_CONVERT_STRUCT_TO_NUM_BE, ZL_GRAPH_STORE));
+        case 41: case 42: case 43: {
+            // float32, bfloat16 or float16 split into signs and fractions
+            // and exponents, both stored.
+            ZL_NodeID const nodes[] = { ZL_NODE_INTERPRET_AS_LE32,
+                    ZL_NODE_INTERPRET_AS_LE16, ZL_NODE_INTERPRET_AS_LE16 };
+            ZL_NodeID const floats[] = { ZL_NODE_FLOAT32_DECONSTRUCT,
+                    ZL_NODE_BFLOAT16_DECONSTRUCT, ZL_NODE_FLOAT16_DECONSTRUCT };
+            return ZL_Compressor_registerStaticGraph_fromNode1o(c,
+                    nodes[graph - 41], stored2(c, floats[graph - 41]));
+        }
         default: return ZL_GRAPH_COMPRESS_GENERIC;
     }
 }

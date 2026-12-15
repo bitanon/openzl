@@ -114,6 +114,11 @@ abstract final class TransformId {
   /// Splits 8-byte records into one stream per byte position.
   static const transposeSplit8 = 32;
 
+  /// Splits floats into records of their sign and fraction and a stream of
+  /// their exponents; its header is the float type: float32, bfloat16 or
+  /// float16.
+  static const floatDeconstruct = 33;
+
   /// Narrows integers to the fewest bytes their range needs, less its
   /// minimum; its header is the original width, then the minimum if any.
   static const rangePack = 35;

@@ -8,6 +8,7 @@ import '../algorithms/delta.dart';
 import '../algorithms/divide_by.dart';
 import '../algorithms/endian.dart';
 import '../algorithms/field_lz.dart';
+import '../algorithms/float.dart';
 import '../algorithms/fse.dart';
 import '../algorithms/huffman.dart';
 import '../algorithms/legacy_entropy.dart';
@@ -175,6 +176,29 @@ Uint8List restoreFields(List<Uint8List> fields, List<int> widths, int limit) {
   }
   checkOutputSize(count * size, limit);
   return joinFields(fields, widths, count, size);
+}
+
+/// Undoes float deconstruction: rebuilds floats from their [signs] and
+/// fractions, records of [width] bytes, and their [exponents]. [header] is
+/// the float type. Returns the floats and their width.
+(Uint8List, int) restoreFloats(
+  Uint8List signs,
+  int width,
+  Uint8List exponents,
+  Uint8List header,
+  int limit,
+) {
+  if (header.length != 1 || header[0] > 2) {
+    throw const FormatException('Invalid float type');
+  }
+  final type = header[0];
+  if (width != const [3, 1, 2][type] ||
+      signs.length != exponents.length * width) {
+    throw const FormatException('Invalid transform input');
+  }
+  final outWidth = type == 0 ? 4 : 2;
+  checkOutputSize(exponents.length * outWidth, limit);
+  return (joinFloats(signs, exponents, type), outWidth);
 }
 
 /// Undoes a conversion to big-endian integers of [width] bytes.

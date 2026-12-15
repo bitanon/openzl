@@ -32,7 +32,7 @@ order, which is little-endian on every platform Dart runs on. With
 
 ## Turn decimals into integers
 
-openzl has no transform for floating-point numbers. The 10,000 temperatures
+The encoder has no transform for floating-point numbers. The 10,000 temperatures
 as 64-bit doubles take 80,000 bytes, and `auto` brings them only to 27,373,
 while standalone Zstandard reaches 11,615. When the values have a fixed
 precision, scale them to integers first: hundredths of a degree, cents

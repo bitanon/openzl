@@ -145,6 +145,24 @@ Data restoreJoin(
       ..kind = Kind.numeric
       ..width = width;
   }
+  if (id == TransformId.floatDeconstruct) {
+    // Signs and fractions, then exponents.
+    final signs = inputs[0], exponents = inputs[1];
+    if (signs.kind != Kind.structure || exponents.kind != Kind.serial) {
+      throw const FormatException('Invalid transform input');
+    }
+    (data, width) = restoreFloats(
+      signs.bytes,
+      signs.width,
+      exponents.bytes,
+      header,
+      limit,
+    );
+    budget.charge(data.length);
+    return Data(data)
+      ..kind = Kind.numeric
+      ..width = width;
+  }
   if (id == TransformId.sparseNumbers) {
     // The distances, then the other values.
     final distances = inputs[0], values = inputs[1];

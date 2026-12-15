@@ -1,7 +1,7 @@
 # _next_
 
-LZ, Field LZ, Huffman, PIVCO Huffman, FSE, numeric transformer, partition
-and struct split decoding, and blocks that store several streams.
+LZ, Field LZ, Huffman, PIVCO Huffman, FSE, numeric transformer, partition,
+struct split and float decoding, and blocks that store several streams.
 
 - ✨ **New**
   - The decoder reads Field LZ (standard transform 24) and the blocks Meta's
@@ -33,6 +33,9 @@ and struct split decoding, and blocks that store several streams.
     9) and the big-endian numeric and struct conversions (13 and 14, from
     version 21), so frames of Meta's split-by-struct graphs and
     `ZL_Node_convertSerialToNumBE` decode.
+  - The decoder reads float deconstruction (standard transform 33) of
+    float32, bfloat16 and float16, so frames of Meta's
+    `ZL_NODE_FLOAT32_DECONSTRUCT` and its twins decode.
 - 🔧 **Improvements**
   - A transform that takes no private header, such as a conversion, ZigZag
     or a split, ignores one as Meta's C library does, instead of rejecting

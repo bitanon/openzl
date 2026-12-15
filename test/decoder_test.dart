@@ -428,6 +428,25 @@ Uint8List _sentinel(
       version: version,
     );
 
+// Floats of [size] bytes, deconstructed: [signs], records of [width] bytes
+// of sign and fraction, the [exponents], and the [header] of float type.
+Uint8List _floats(
+  List<int> signs,
+  int width,
+  List<int> exponents,
+  List<int> header,
+  int size,
+) =>
+    _graph(
+      [
+        (6, [width], 1, 0),
+        (33, header, 0, 0),
+        (9, [], 0, 0),
+      ],
+      [signs, exponents],
+      size,
+    );
+
 // Split by struct of [size] bytes: the [fields], stored, of records of
 // [widths] bytes. The decoder takes its inputs in reverse order.
 Uint8List _struct(
@@ -1115,6 +1134,31 @@ void main() {
         fromHex(openzlVectors.firstWhere((v) => v.$1 == 35 && v.$2 == 9).$5)
           ..[0] = 0xc8,
         'OpenZL transform 41 requires version 9',
+      ),
+      // Float deconstruction: a float type, and one record of sign and
+      // fraction, as wide as the type needs, per exponent.
+      (_floats([1, 0, 0], 3, [127], [], 4), 'Invalid float type'),
+      (_floats([1, 0, 0], 3, [127], [3], 4), 'Invalid float type'),
+      (_floats([1, 0, 0], 3, [127], [0, 0], 4), 'Invalid float type'),
+      (_floats([1, 0], 2, [127], [0], 4), 'Invalid transform input'),
+      (
+        _floats([1, 0, 0, 1, 0, 0], 3, [127], [0], 4),
+        'Invalid transform input',
+      ),
+      (
+        _graph([
+          (10, [0], 1, 0),
+          (33, [1], 0, 0),
+          (9, [], 0, 0),
+        ], [
+          [1],
+          [2],
+        ], 2),
+        'Invalid transform input',
+      ),
+      (
+        _floats(List.filled(60000, 0), 3, List.filled(20000, 0), [0], 4),
+        'OpenZL output exceeds limit',
       ),
       // Big-endian integers, from version 21.
       (
@@ -1820,6 +1864,22 @@ void main() {
     for (final (frame, out) in cases) {
       expect(openzl.decode(frame), out);
     }
+  });
+
+  test('deconstructed floats decode', () {
+    // -1.0 as float32, a bfloat16 of sign, exponent 128 and fraction 1,
+    // and float16 1.125.
+    expect(
+      openzl.decode(_floats([1, 0, 0], 3, [127], [0], 4)),
+      [0, 0, 0x80, 0xbf],
+    );
+    expect(openzl.decode(_floats([3], 1, [128], [1], 2)), [1, 0xc0]);
+    expect(openzl.decode(_floats([0, 1], 2, [15], [2], 2)), [0x80, 0x3c]);
+    // The C decoder ORs in the unused bits of float16, so this does too.
+    expect(
+      openzl.decode(_floats([255, 255], 2, [255], [2], 2)),
+      [255, 255],
+    );
   });
 
   test('split by struct decodes', () {
