@@ -5,13 +5,25 @@ Read with the shared `benchmark` skill
 or `../agent-skills/plugins/dart/skills/benchmark/SKILL.md`). These notes win
 where the two disagree.
 
-- **Suite** — `benchmark/openzl.dart` measures the default graph at 32 B,
-  1 KiB and 1 MiB and every explicit graph at 1 MiB. Build inputs and
-  verify round trips outside the timed call. Use original bytes for both
-  directions. Each decoder gets its own codec's frame.
-- **Comparisons** — `benchmark/benchmark.dart` adds standalone Zstandard,
-  gzip and zlib on identical text, counters and random bytes.
-  `dart run benchmark/ratios.dart` prints just ratios and frame sizes.
+- **Inputs** — `benchmark/corpus.dart` builds eight 1 MiB inputs from seed
+  421 (Timestamps, Counters, Codes, Readings, Records, Weights, Logs,
+  Random), each with the record layout `transpose` and `fields` get. The
+  small sizes are the first 32 B and 1 KiB of each. A new input goes in
+  `inputs` and needs a whole number of records at every size.
+- **Suite** — `benchmark/openzl.dart` measures every OpenZL graph and
+  setting at 1 MiB, `OpenZL auto` first. Build inputs and verify round
+  trips outside the timed call. Use original bytes for both directions.
+  Each decoder gets its own codec's frame.
+- **Comparisons** — `benchmark/codecs.dart` holds the other codecs, and it
+  is the only file that may import `es_compression`, `dart_lz4` or
+  `brotli_fast`: CI removes them on Dart 3.0, where
+  `test/benchmark_test.dart` still compiles `corpus.dart`, `openzl.dart`
+  and `report.dart`. A row whose name ends in ` · native` runs C and is
+  never marked fastest. The scorecard compares `OpenZL auto` with
+  `Zstandard 3` by name. `dart run benchmark/ratios.dart` prints just the
+  ratios.
+- **Cost** — a `--full` run measures about 480 cells, about an hour. Each
+  row added to `openzl` or `pure` adds 16 cells.
 - **Preview** — `dart run benchmark/benchmark.dart --quick --verify
   --out=build/preview.md`. Omit `--out` for console tables. Filters match
   paths such as `Encode / 1 MiB / OpenZL lz4`.

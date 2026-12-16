@@ -97,6 +97,12 @@ jobs:
         with:
           sdk: ${{ matrix.sdk }}
 
+      # The benchmark's comparison codecs need Dart 3.2 to 3.13. Only
+      # benchmark/codecs.dart imports them, and no test imports that file.
+      - name: Remove dependencies newer than Dart 3.0
+        if: ${{ matrix.sdk == '3.0.0' }}
+        run: dart pub remove es_compression dart_lz4 brotli_fast
+
       - name: Install dependencies
         run: dart pub get
 

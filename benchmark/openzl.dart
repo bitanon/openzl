@@ -2,47 +2,46 @@
 // All rights reserved. Check LICENSE file for details.
 
 import 'dart:convert';
-import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:microbench/microbench.dart';
 import 'package:openzl/openzl.dart';
 
-/// One-shot byte converters, in report order.
-typedef Codecs = Map<String, Codec<List<int>, List<int>>>;
+import 'corpus.dart';
 
-/// All public graphs with the default record width and checksums.
-final Codecs graphs = {
+/// A one-shot byte converter for one input: graphs that take a record
+/// layout get the input's own.
+typedef CodecFor = Codec<List<int>, List<int>> Function(Input input);
+
+/// Table rows by name, in report order.
+typedef Rows = Map<String, CodecFor>;
+
+/// The row every other one is compared with: the default codec.
+const auto = 'OpenZL auto';
+
+/// The pure-Dart Zstandard that OpenZL runs on its streams, which the
+/// scorecard compares [auto] with.
+const zstandard = 'Zstandard 3';
+
+/// Ends the name of a row that runs C through FFI. These rows show what
+/// native code reaches; they are never marked fastest.
+const native = ' · native';
+
+/// The default codec, its settings, then every other graph.
+final Rows openzl = {
+  auto: (_) => const OpenZLCodec(),
+  '$auto · level 1': (_) => const OpenZLCodec(level: 1),
+  '$auto · level 9': (_) => const OpenZLCodec(level: 9),
+  '$auto · level 19': (_) => const OpenZLCodec(level: 19),
+  '$auto · no checksum': (_) => const OpenZLCodec(checksum: false),
   for (final graph in OpenZLGraph.values)
-    'OpenZL ${graph.name}': OpenZLCodec(graph: graph),
+    if (graph != OpenZLGraph.auto)
+      'OpenZL ${graph.name}': (input) => OpenZLCodec(
+            graph: graph,
+            recordWidth: input.width,
+            fields: input.fields,
+          ),
 };
-
-/// The original size sweep, including one complete OpenZL block.
-const sizes = {'32 B': 32, '1 KiB': 1024, '1 MiB': 1 << 20};
-
-/// Builds the corpus once in a fixed order, independent of CLI filters.
-Map<String, List<Uint8List>> corpus() {
-  final random = Random(421);
-  final line = 'sensor=12,ts=2026-12-14T15:27:30Z,value=123.45\n'.codeUnits;
-  final inputs = <String, List<Uint8List>>{};
-  for (final MapEntry(:key, value: size) in sizes.entries) {
-    final text = Uint8List(size);
-    final counters = ByteData(size);
-    final noise = Uint8List(size);
-    for (var i = 0; i < size; i++) {
-      text[i] = line[i % line.length];
-      noise[i] = random.nextInt(256);
-    }
-    for (var i = 0; i < size; i += 4) {
-      counters.setUint32(i, i ~/ 4, Endian.little);
-    }
-    inputs[key] = [text, Uint8List.sublistView(counters), noise];
-  }
-  return inputs;
-}
-
-/// Column order of each input size in [corpus].
-const patterns = ['Text', 'Counters', 'Random'];
 
 /// Prepare each decoder's own frame and verify it outside the timed call.
 List<int> checkedFrame(
@@ -56,6 +55,16 @@ List<int> checkedFrame(
   }
   return frame;
 }
+
+/// Complete frame lengths of every row on each of [data], which holds one
+/// entry per input in [inputs] order, including headers and any checksums.
+Map<String, List<int>> frameSizes(Rows rows, List<Uint8List> data) => {
+      for (final MapEntry(:key, :value) in rows.entries)
+        key: [
+          for (var i = 0; i < data.length; i++)
+            checkedFrame(key, value(inputs[i]), data[i]).length,
+        ],
+    };
 
 bool _sameBytes(List<int> a, List<int> b) {
   if (a.length != b.length) {
@@ -84,26 +93,37 @@ SyncBenchmark _row(
   );
 }
 
-/// Measure the default codec at every size and all variants at one block.
-/// Rows within a column take turns on the very same input.
+/// The name of the main suite, one block of each input.
+const block = '1 MiB';
+
+/// Measure [rows] on one block of each input, and [small] on the start of
+/// each input. Rows within a column take turns on the very same input.
 Future<Comparison> measure(
-  Codecs codecs,
-  Map<String, List<Uint8List>> inputs, {
+  Rows rows,
+  Rows small,
+  List<Uint8List> data, {
   required bool encode,
   StringSink? out,
 }) {
   return compareTable(
     title: encode ? 'Encode' : 'Decode',
-    columns: patterns,
+    columns: [for (final input in inputs) input.name],
     suiteHeader: 'Size',
     rowHeader: 'Codec',
     suites: {
-      for (final MapEntry(:key, :value) in inputs.entries)
-        key: (column) => [
-              for (final entry in key == sizes.keys.last
-                  ? codecs.entries
-                  : codecs.entries.take(1))
-                _row(entry.key, entry.value, value[column], encode),
+      block: (column) => [
+            for (final MapEntry(:key, :value) in rows.entries)
+              _row(key, value(inputs[column]), data[column], encode),
+          ],
+      for (final MapEntry(key: size, value: length) in smallSizes.entries)
+        size: (column) => [
+              for (final MapEntry(:key, :value) in small.entries)
+                _row(
+                  key,
+                  value(inputs[column]),
+                  data[column].sublist(0, length),
+                  encode,
+                ),
             ],
     },
     // Encoded formats differ by design. Setup checks the original bytes
@@ -115,7 +135,8 @@ Future<Comparison> measure(
 }
 
 Future<void> main(List<String> args) => microbench(args, () async {
-      final inputs = corpus();
-      await measure(graphs, inputs, encode: true);
-      await measure(graphs, inputs, encode: false);
+      final data = corpus();
+      final small = {auto: openzl[auto]!};
+      await measure(openzl, small, data, encode: true);
+      await measure(openzl, small, data, encode: false);
     });
