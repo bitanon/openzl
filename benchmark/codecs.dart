@@ -25,7 +25,6 @@ final Rows pure = {
   'LZ4': (_) => const lz4.Lz4Codec(),
   'zlib': (_) => const _PureZLib(),
   'bzip2': (_) => const archive.BZip2Codec(),
-  'xz': (_) => const archive.XzCodec(),
 };
 
 /// The C libraries through FFI, keeping those that load on this machine.

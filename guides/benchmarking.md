@@ -34,7 +34,7 @@ The other codecs come from these packages:
 
 | Rows                                      | Package          | Code          |
 | ----------------------------------------- | ---------------- | ------------- |
-| Zstandard 1, 3 and 19, zlib, bzip2 and xz | `archive`        | pure Dart     |
+| Zstandard 1, 3 and 19, zlib and bzip2     | `archive`        | pure Dart     |
 | Brotli 5                                  | `brotli_fast`    | pure Dart     |
 | LZ4                                       | `dart_lz4`       | pure Dart     |
 | Zstandard 3, Brotli 5 and LZ4, native     | `es_compression` | C through FFI |
@@ -106,8 +106,8 @@ sh scripts/benchmark.sh       # scripts\benchmark.bat on Windows
 The script runs the VM tests, compiles `benchmark/benchmark.dart` to a
 native executable, runs it with `--full --verify`, and saves the report
 to `build/benchmark.md` and the raw samples to `build/benchmark.jsonl`.
-It measures about 480 cells and takes about an hour. Only after the run succeeds does it call `tool/sync_benchmark_readme.dart`,
-which copies the report to BENCHMARK.md and into the README between
+It measures about 460 cells and takes about an hour. Only after the run
+succeeds does it call `tool/sync_benchmark_readme.dart`, which copies the report to BENCHMARK.md and into the README between
 `<!-- file: BENCHMARK.md -->` and `<!-- end BENCHMARK.md -->`.
 To re-embed the current BENCHMARK.md without a new run, call the sync tool
 alone:

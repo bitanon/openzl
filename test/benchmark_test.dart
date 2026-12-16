@@ -66,7 +66,7 @@ void main() {
 
     test('scores OpenZL and ranks each direction without native rows', () {
       const native3 = '$zstandard$native';
-      final rows = [auto, 'OpenZL store', zstandard, 'xz', native3];
+      final rows = [auto, 'OpenZL store', zstandard, 'bzip2', native3];
       final small = [auto, zstandard, native3];
       // For a 1 MiB input, 0.25 s gives 4 MiB/s and 0.5 s gives 2 MiB/s.
       ComparisonSuite suite(
@@ -104,7 +104,7 @@ void main() {
           auto: each(100),
           'OpenZL store': each(blockSize + 50),
           zstandard: each(250),
-          'xz': [80, ...each(200).skip(1)],
+          'bzip2': [80, ...each(200).skip(1)],
           native3: each(240),
         },
         {
@@ -115,14 +115,14 @@ void main() {
       expect(
         result,
         contains(
-          '| Timestamps | 10485.76× | 13107.2× (xz) | **2.5× smaller** '
+          '| Timestamps | 10485.76× | 13107.2× (bzip2) | **2.5× smaller** '
           '| **2× faster** | about the same |',
         ),
       );
       expect(
         result,
         contains(
-          '| Counters | **10485.76×** | 5242.88× (xz) | **2.5× smaller** '
+          '| Counters | **10485.76×** | 5242.88× (bzip2) | **2.5× smaller** '
           '| **2× faster** | about the same |',
         ),
       );
@@ -136,7 +136,7 @@ void main() {
         ),
       );
       // Ratios: the smallest frame of each input, native rows included.
-      expect(result, contains('| xz | **13107.2×** | 5242.88× |'));
+      expect(result, contains('| bzip2 | **13107.2×** | 5242.88× |'));
       expect(result, contains('| OpenZL store | 0.99995× | 0.99995× |'));
       // Frame sizes in bytes.
       expect(result, contains('| OpenZL store | 1,048,626 | 1,048,626 |'));
@@ -144,7 +144,7 @@ void main() {
       // pure-Dart rows are.
       expect(result, contains('| $auto | **4.00** | **4.00** |'));
       expect(result, contains('| $native3 | 4.00 | 4.00 |'));
-      expect(result, contains('| xz | **2.00** | **2.00** |'));
+      expect(result, contains('| bzip2 | **2.00** | **2.00** |'));
       // Small inputs.
       expect(result, contains('| 1 KiB | $auto | 22.76× | 22.76× |'));
       expect(result, contains('| 32 B | $auto | 0.711× | 0.711× |'));

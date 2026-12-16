@@ -250,7 +250,7 @@ String report(
     )
     ..writeln()
     ..writeln(
-      '**Codecs** · Zstandard, zlib, bzip2 and xz come from `archive`, '
+      '**Codecs** · Zstandard, zlib and bzip2 come from `archive`, '
       'Brotli from `brotli_fast` and LZ4 from `dart_lz4`, all in pure Dart. '
       'The native rows call C through `es_compression`, and zlib through '
       '`dart:io`.',

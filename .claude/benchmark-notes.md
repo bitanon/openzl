@@ -22,8 +22,10 @@ where the two disagree.
   never marked fastest. The scorecard compares `OpenZL auto` with
   `Zstandard 3` by name. `dart run benchmark/ratios.dart` prints just the
   ratios.
-- **Cost** — a `--full` run measures about 480 cells, about an hour. Each
+- **Cost** — a `--full` run measures about 460 cells, about an hour. Each
   row added to `openzl` or `pure` adds 16 cells.
+- **Left out** — `archive`'s xz encoder only stores (4.7.1), so xz has no
+  row; check `ratios.dart` before adding a codec.
 - **Preview** — `dart run benchmark/benchmark.dart --quick --verify
   --out=build/preview.md`. Omit `--out` for console tables. Filters match
   paths such as `Encode / 1 MiB / OpenZL lz4`.
