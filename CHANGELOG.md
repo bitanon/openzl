@@ -2,9 +2,9 @@
 
 LZ, Field LZ, Huffman, PIVCO Huffman, FSE, numeric transformer, partition,
 struct split, float, bit split and merge sorted decoding, and blocks that
-store several streams. Automatic selection adds Zstandard, Huffman, 64-bit
-integers, range packing and a stream per byte position, and a `level`
-option sets Zstandard's effort.
+store several streams. Automatic selection adds Zstandard, Huffman, FSE,
+64-bit integers, range packing and a stream per byte position, and a
+`level` option sets Zstandard's effort.
 
 - ✨ **New**
   - `OpenZLCodec` and `OpenZLEncoder` take a Zstandard `level`, from 1 to
@@ -63,9 +63,10 @@ option sets Zstandard's effort.
     compressed on its own, when that is smaller, and `auto` does the same
     with the bytes of integers, or of their differences, when it saves a
     sixteenth. Each stream may be Huffman coded (standard transform 50), as
-    `auto` also codes whole blocks of 4 KiB or more of uneven bytes.
+    `auto` also codes whole blocks of 4 KiB or more of uneven bytes, or FSE
+    coded (49, with its counts in 52) when that is a thirty-second smaller.
     5,000 sensor records with `transpose` shrink from 9,517 bytes to 3,521,
-    and 1 MiB of 32-bit codes with `auto` from 328 KB to 120. These blocks
+    and 1 MiB of 32-bit codes with `auto` from 328 KB to 104. These blocks
     decode more slowly. `auto` takes up to twice as long to encode
     integers, and `transpose` up to four times.
   - `OpenZLGraph.auto` reads blocks as 64-bit integers too, and bit packs
@@ -82,6 +83,9 @@ option sets Zstandard's effort.
     1.3× to 2× faster and 1 KiB inputs 9% to 16% faster: candidate graphs
     are compared by size without being written. The encoded bytes are
     unchanged.
+  - On the x64 Dart VM (AOT), FSE decodes 2.2× to 3× faster: it reads
+    its bits a byte at a time into a window, two codes per refill, without
+    bounds checks. Frames of Meta's `ZL_GRAPH_FSE` benefit too.
 
 # 0.3.0
 

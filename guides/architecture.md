@@ -64,8 +64,8 @@ code that writes a frame header sits across from the code that reads it.
 A `Plan` (`encoding/plan.dart`) is the stream a block stores plus the
 transforms that undo it, **in decoder order**: the transform the encoder
 applied first comes last. A plan made with `Plan.join` starts instead with
-a transform that reads several streams, such as a transpose split or
-Huffman, and holds the plans of those streams; the block then stores one
+a transform that reads several streams, such as a transpose split, Huffman
+or FSE, and holds the plans of those streams; the block then stores one
 stream for each plan without a join, laid out as the decoder routes them.
 A plan's `size` counts the transform table, the private headers and the
 streams, which is what lets `_autoPlan` compare candidates fairly: it
@@ -73,11 +73,14 @@ builds the stored plan, a constant, LZ4, bit packing and the numeric plans
 of `numeric.dart`, and keeps the smallest. Each candidate gets a budget,
 the size of the best one so far, and gives up early when it cannot beat
 it. Then, when the best plan still shrinks the block less than 16 times,
-`huffmanPlan` in `entropy.dart` and `reshapePlan` in `backend.dart` try
-Huffman, then the Zstandard chains and the splits of integers into one
-stream per byte position, each column planned by `_autoPlan` again. The
-chains and splits are ranked on a 16 KiB sample, and each is kept only if
-it saves a sixteenth. `Plan.work` bounds what a plan costs the decoder's
+`entropyPlan` in `entropy.dart` and `reshapePlan` in `backend.dart` try
+Huffman or FSE, whichever is smaller once FSE's slower encoding is paid
+for, then the Zstandard chains and the splits of integers into one stream
+per byte position, each column planned by `_autoPlan` again. The chains
+and splits are ranked on a 16 KiB sample, a split winning only by a
+sixteenth, and each is kept only if it saves a sixteenth. The coders live
+in `algorithms/huffman.dart` and `algorithms/fse.dart`, beside their
+decoders. `Plan.work` bounds what a plan costs the decoder's
 `WorkBudget`, and a split that would pass it is dropped. The 64-bit
 differences live in `delta64.dart`, which hands them to `delta64_web.dart`
 on dart2js, where an `int` holds only 53 bits exactly.
@@ -144,6 +147,12 @@ Three rules keep a hostile frame from costing more than its output limit:
 The Zstandard transform calls the `archive` package with
 `throwOnError: true`; without it, corrupt input decodes to whatever came
 out.
+
+The FSE coders in `algorithms/fse.dart` skip the Dart VM's bounds checks
+in ahead-of-time code (`@pragma('vm:unsafe:no-bounds-checks')`). A comment
+above each proves every index in range whatever the frame holds; a change
+to such a function must keep that proof true, and the tests run compiled
+too, with `dart test -p vm -c exe`.
 
 ## The converter base
 

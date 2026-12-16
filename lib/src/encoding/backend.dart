@@ -51,9 +51,9 @@ enum _Chain {
 /// also tried transposed, as ZigZag deltas, or both, and as columns of
 /// their bytes or of the bytes of their deltas, each stored as [columns]
 /// plans it. A block larger than the sample is compressed in full with the
-/// chain that does best on its start, and if that is a split, with the
-/// best chain for Zstandard too: Zstandard finds more repeats in a whole
-/// block than in its start.
+/// chain that does best on its start, a split only if it does better by a
+/// sixteenth, and then with the best chain for Zstandard too: Zstandard
+/// finds more repeats in a whole block than in its start.
 Plan? reshapePlan(
   Uint8List src,
   int best,
@@ -99,7 +99,10 @@ Plan? reshapePlan(
       zstdChain = next;
     }
   }
-  final splits = split != null && split.size < zstd.size;
+  // A split must win a sample by a sixteenth: Zstandard finds more repeats
+  // in a whole block than in its start.
+  final margin = whole ? 0 : zstd.size ~/ 16;
+  final splits = split != null && split.size < zstd.size - margin;
   final top = splits ? split : zstd;
   if (whole) {
     return top.size < target ? top : null;

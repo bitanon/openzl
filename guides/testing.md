@@ -127,9 +127,10 @@ dart run tool/check_reference.dart build/reference
 ```
 
 The check regenerates every fixture and compares it with the stored one,
-then has the C library decode 336 frames from this encoder: every graph, at
-eight sizes from empty to just over 1 MiB, with six data patterns. It
-prints `Verified 108 C fixtures and 336 Dart frames.`
+then has the C library decode 843 frames from this encoder: every graph, at
+eight sizes from empty to just over 1 MiB, with 15 data patterns, and
+records of three widths split into a stream per byte. It prints
+`Verified 108 C fixtures and 843 Dart frames.`
 
 Run it whenever a change touches how frames are read or written. It is not
 part of CI, because it needs the C library built.

@@ -77,6 +77,9 @@ final class Plan {
       if (join.$1 == TransformId.huffman) {
         // A table of at most 2^12 entries, and at most 256 weights.
         work += (1 << 12) + cost + inputs.first.work(256);
+      } else if (join.$1 == TransformId.fse) {
+        // At most 256 counts of two bytes.
+        work += inputs.first.work(512);
       } else {
         // The columns of a split share its output.
         final share = length ~/ inputs.length;

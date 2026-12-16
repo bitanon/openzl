@@ -5,17 +5,18 @@ import 'dart:math' show ln2, log;
 import 'dart:typed_data';
 
 import '../algorithms/bitpack.dart';
+import '../algorithms/fse.dart';
 import '../algorithms/huffman.dart';
 import '../core/format.dart';
 import 'plan.dart';
 
-/// Blocks below this size skip Huffman: its table and headers outweigh
-/// what it saves.
-const huffmanMinimum = 4096;
+/// Blocks below this size skip entropy coding: its table and headers
+/// outweigh what it saves.
+const entropyMinimum = 4096;
 
-/// Columns of a split block, whose graph the block already pays for, use
-/// Huffman from this size.
-const columnHuffmanMinimum = 1024;
+/// Columns of a split block, whose graph the block already pays for, are
+/// entropy coded from this size.
+const columnEntropyMinimum = 1024;
 
 // The longest code, the default of Meta's encoder: codes up to 12 bits
 // decode, but need a table twice as large.
@@ -42,10 +43,10 @@ Uint32List byteCounts(Uint8List src) {
   return a;
 }
 
-/// Whether Huffman could store [src] in fewer than [budget] bytes, judged
-/// on its first bytes: their collision entropy, which no code beats, sets
-/// the bound.
-bool huffmanMayWin(Uint8List src, int budget) {
+/// Whether an entropy coder could store [src] in fewer than [budget]
+/// bytes, judged on its first bytes: their collision entropy, which no
+/// code beats, sets the bound.
+bool entropyMayWin(Uint8List src, int budget) {
   final n = src.length < _sampleSize ? src.length : _sampleSize;
   final counts = byteCounts(Uint8List.sublistView(src, 0, n));
   // An unbiased estimate of the chance that two bytes are equal.
@@ -61,17 +62,21 @@ bool huffmanMayWin(Uint8List src, int budget) {
   return src.length * bits / 8 < budget;
 }
 
-/// Huffman codes [src], bytes with [counts], as a plan of fewer than
-/// [budget] bytes, or null if it would take more or fewer than two byte
-/// values occur.
+/// Huffman or FSE codes [src], bytes with [counts], as a plan of fewer
+/// than [budget] bytes, or null if it would take more or fewer than two
+/// byte values occur.
 ///
-/// The weights are bit packed, and the codes stored in one stream, as
-/// Meta's encoder writes them for blocks it does not split.
-Plan? huffmanPlan(Uint8List src, Uint32List counts, int budget) {
-  var present = 0;
-  for (final c in counts) {
-    if (c != 0) {
+/// Huffman spends a whole number of bits on each byte, FSE fractions of
+/// one. FSE encodes slower, so it must save a thirty-second. The tables
+/// and streams take the shapes Meta's encoder gives blocks it does not
+/// split: bit-packed Huffman weights and one Huffman stream, or FSE counts
+/// in Zstandard's form and two FSE states, four from 1000 bytes.
+Plan? entropyPlan(Uint8List src, Uint32List counts, int budget) {
+  var present = 0, last = 0;
+  for (var s = 0; s < 256; s++) {
+    if (counts[s] != 0) {
       present++;
+      last = s;
     }
   }
   if (present < 2) {
@@ -91,23 +96,46 @@ Plan? huffmanPlan(Uint8List src, Uint32List counts, int budget) {
   }
   final packed = packedBits(largest);
   // The codes, the packed weights, and about 24 bytes of graph and headers.
-  final estimate = ((bits + 8) >>> 3) + packedSize(weights.length, packed) + 24;
-  if (estimate >= budget) {
+  final huffman = ((bits + 8) >>> 3) + packedSize(weights.length, packed) + 24;
+  // A byte of FSE count c in a table of 2^tableLog takes log2(2^tableLog/c)
+  // bits on average, and the states their table log each.
+  final n = src.length, tableLog = fseTableLog(n, last);
+  final norm = fseNormalize(counts, n, tableLog);
+  final states = n < 1000 ? 2 : 4;
+  var fseBits = states * tableLog + 8.0;
+  for (var s = 0; s <= last; s++) {
+    if (counts[s] != 0) {
+      fseBits += counts[s] * (tableLog - log(norm[s]) / ln2);
+    }
+  }
+  final table = writeFseCounts(norm, tableLog);
+  final fse = (fseBits / 8).ceil() + table.length + 24;
+  if ((fse < huffman - (huffman >>> 5) ? fse : huffman) >= budget) {
     return null;
   }
-  final n = src.length;
-  final header = [0];
-  for (var size = n; size > 0; size >>>= 8) {
-    header.add(size & 255);
+  final size = <int>[];
+  for (var left = n; left > 0; left >>>= 8) {
+    size.add(left & 255);
   }
-  final plan = Plan.join((
-    TransformId.huffman,
-    header
-  ), [
-    Plan(pack(weights, packed), [
-      (TransformId.packInts, packHeader(weights.length, packed, 1)),
-    ]),
-    Plan(encodeHuffman(src, weights, bits)),
-  ]);
+  final Plan plan;
+  if (fse < huffman - (huffman >>> 5)) {
+    plan = Plan.join((
+      TransformId.fse,
+      [states, ...size]
+    ), [
+      Plan(table, [(TransformId.fseCounts, const [])]),
+      Plan(encodeFse(src, norm, states)),
+    ]);
+  } else {
+    plan = Plan.join((
+      TransformId.huffman,
+      [0, ...size]
+    ), [
+      Plan(pack(weights, packed), [
+        (TransformId.packInts, packHeader(weights.length, packed, 1)),
+      ]),
+      Plan(encodeHuffman(src, weights, bits)),
+    ]);
+  }
   return plan.size < budget ? plan : null;
 }

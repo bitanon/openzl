@@ -12,11 +12,11 @@ order.
 | **Constant**            | A transform that stores one element and a count. A block of identical bytes becomes a few bytes.                                                    |
 | **Content checksum**    | XXH3 of a block's original bytes, checked after decoding.                                                                                           |
 | **Delta**               | A transform that stores the difference between each number and the one before it. Steady counters become small or equal differences.                |
-| **Entropy coding**      | Codes each symbol in fewer bits the more often it occurs, as Huffman and FSE do. openzl reads both from version 15 and writes Huffman.              |
+| **Entropy coding**      | Codes each symbol in fewer bits the more often it occurs, as Huffman and FSE do. openzl reads both from version 15 and writes both.                 |
 | **Format version**      | The number in every frame header that says how the rest is laid out. openzl writes 28 and reads 8 to 28.                                            |
 | **Frame**               | One complete compressed message: a header, the blocks and an end marker. `encode` writes one and `decode` reads one.                                |
 | **Generic compression** | Compression that looks for repeated byte strings, such as Zstandard, gzip and LZ4, without knowing what the bytes mean.                             |
-| **Graph**               | The transforms applied to a block, in order. The encoder writes chains, splits and Huffman; the decoder also reads other graphs that join streams, such as Field LZ. |
+| **Graph**               | The transforms applied to a block, in order. The encoder writes chains, splits, Huffman and FSE; the decoder also reads other graphs that join streams, such as Field LZ. |
 | **Header checksum**     | One byte of XXH3 over the frame header.                                                                                                             |
 | **Input limit**         | `maxInputSize`: the most bytes one conversion takes, as data to encode or a frame to decode. None by default.                                       |
 | **LZ4**                 | A fast generic compressor. `auto` tries it on every block larger than a few bytes.                                                                  |

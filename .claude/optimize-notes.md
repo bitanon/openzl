@@ -9,7 +9,10 @@ where the two disagree.
 - **Hot paths:** `_autoPlan`, `numericPlan` and `Plan.size`
   (`lib/src/encoding/`) for automatic selection, `algorithms/delta.dart` and `bitpack.dart` for
   integer scans and bit packing, `algorithms/lz4.dart` for matching and
-  copying.
+  copying, `algorithms/fse.dart` and `huffman.dart` for entropy coding.
+- **Bounds checks:** the FSE coders skip them in AOT code, each with a
+  comment proving its indices in range; keep the proof true. The Huffman
+  decoder still reads its bits through `BackwardBits` with checks.
 - **Selection shortcuts:** try a proposed shortcut on data that looks
   compressible in the first 32 samples and changes later. Keep the stored
   fallback competitive.

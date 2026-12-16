@@ -92,15 +92,15 @@ Plan _autoPlan(
   if (lz != null && lz.size < best.size) {
     best = lz;
   }
-  // Huffman, for bytes of uneven frequencies that repeat few strings. It
-  // decodes slower than the plans above, so it must save a sixteenth, as a
-  // whole split did before its columns were planned.
+  // Huffman or FSE, for bytes of uneven frequencies that repeat few
+  // strings. They decode slower than the plans above, so they must save a
+  // sixteenth, as a whole split did before its columns were planned.
   final target = column ? best.size : best.size - (best.size >>> 4);
-  if (n >= (column ? columnHuffmanMinimum : huffmanMinimum) &&
+  if (n >= (column ? columnEntropyMinimum : entropyMinimum) &&
       maxNodes >= 2 &&
       best.size * 16 > n &&
-      huffmanMayWin(src, target)) {
-    best = huffmanPlan(src, byteCounts(src), target) ?? best;
+      entropyMayWin(src, target)) {
+    best = entropyPlan(src, byteCounts(src), target) ?? best;
   }
   // Zstandard, unless the cheaper plans already compress 16 times or to
   // fewer bytes than its setup time is worth.

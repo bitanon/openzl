@@ -62,9 +62,11 @@ one with its headers, and keeps the smallest:
    the differences are bit packed: ZigZag encoded, so small negative steps
    become small numbers too, or, when they all lie in a narrow range away
    from zero, as offsets from the smallest one.
-6. **Huffman.** For blocks of 4 KiB or more whose bytes are uneven in
-   frequency but repeat few strings: each byte value gets a code whose
-   length suits how often it occurs.
+6. **Huffman or FSE.** For blocks of 4 KiB or more whose bytes are uneven
+   in frequency but repeat few strings: each byte value gets a code whose
+   length suits how often it occurs. Huffman codes take whole bits; FSE
+   spends fractions of a bit, so it wins where one byte value dominates,
+   and replaces Huffman when it saves a thirty-second.
 7. **Zstandard.** Tried last, on blocks of 256 bytes or more that the
    candidates above shrink less than 16 times. For blocks of 4 KiB or more
    that look like 16, 32 or 64-bit integers, it also compresses them with
@@ -73,11 +75,13 @@ one with its headers, and keeps the smallest:
    integer, or of the differences between integers, go to a stream of
    their own, and each stream gets its own candidate from this list. The
    high bytes of small numbers are often constant, and the low bytes suit
-   Huffman.
+   Huffman or FSE.
 
 The first 16 KiB of a block decide which shape of Zstandard or columns to
-build for the whole block. Huffman, Zstandard and columns decode more slowly, so each is
-kept only when it is a sixteenth smaller than the best so far. The first
+build for the whole block, columns only if they win there by a sixteenth,
+since Zstandard finds more repeats in the whole block. Entropy coding,
+Zstandard and columns decode more slowly, so each is kept only when it is
+a sixteenth smaller than the best so far. The first
 32 differences decide whether a numeric candidate is worth building at
 all, so the cost of trying stays low. If nothing beats the stored bytes,
 the block is stored, and a frame grows by only its header and checksums.

@@ -15,8 +15,8 @@ versions, so the version is the thing to match.
 ## From Dart to C
 
 The encoder writes format version 28: one serial input, blocks of up to
-1 MiB, and only standard transforms, in a chain or in a transpose split
-or Huffman that joins streams. Every graph in
+1 MiB, and only standard transforms, in a chain or in a transpose split,
+Huffman or FSE that joins streams. Every graph in
 `OpenZLGraph` writes frames the C library decodes, with or without
 checksums. A C program reads them with `ZL_decompress` like any other
 frame.
@@ -92,9 +92,10 @@ own output:
   of them byte for byte.
 - **Both directions.** `tool/check_reference.dart` drives a small C
   program, `tool/reference.c`, linked against the pinned library. It
-  regenerates every fixture and has the C library decode 336 frames from
-  this encoder: every graph, eight sizes from empty to just over 1 MiB, and
-  six data patterns. The README's
+  regenerates every fixture and has the C library decode 843 frames from
+  this encoder: every graph, eight sizes from empty to just over 1 MiB, 15
+  data patterns, and records of three widths split into a stream per byte.
+  The README's
   [interoperability check](../README.md#interoperability-check) shows how
   to build and run it.
 

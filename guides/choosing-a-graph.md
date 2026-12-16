@@ -22,7 +22,7 @@ encoder to skip the comparison.
 
 | Graph       | What the encoder does                                                                                                      |
 | ----------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `auto`      | Tries stored, constant, bit-packed, numeric (8 to 64-bit), LZ4, Huffman, Zstandard and column candidates per block, keeps the smallest. |
+| `auto`      | Tries stored, constant, bit-packed, numeric (8 to 64-bit), LZ4, Huffman, FSE, Zstandard and column candidates per block, keeps the smallest. |
 | `store`     | Writes the bytes as they are.                                                                                              |
 | `bitpack`   | Stores each byte in as many bits as the largest byte of the block needs.                                                   |
 | `delta32`   | Reads 32-bit little-endian integers and bit packs the ZigZag-encoded differences. Takes a multiple of 4 bytes.            |

@@ -275,7 +275,7 @@ OpenZL records the transforms of each block in the frame, so
 
 | `OpenZLGraph`    | What the encoder does                                                                                                                                     |
 | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `auto` (default) | Compares candidate sizes including metadata. Tries constants, byte packing, 8/16/32/64-bit delta pipelines, LZ4, Huffman, Zstandard and integers split into a stream per byte. Falls back to stored bytes on expansion. |
+| `auto` (default) | Compares candidate sizes including metadata. Tries constants, byte packing, 8/16/32/64-bit delta pipelines, LZ4, Huffman, FSE, Zstandard and integers split into a stream per byte. Falls back to stored bytes on expansion. |
 | `store`          | Frames the original bytes without compression.                                                                                                            |
 | `bitpack`        | Uses only the bits needed for the largest byte in the block.                                                                                              |
 | `delta32`        | Treats each four bytes as a little-endian integer. Packs ZigZag-encoded differences.                                                                      |
@@ -296,13 +296,15 @@ Record widths range from 1 to 1,048,576 bytes and default to 4. Incomplete
 records or `delta32` words cause an `ArgumentError`. Automatic selection
 uses sampling to skip unlikely candidates. Explicit graphs can expand data.
 
-Automatic selection tries Huffman on blocks of at least 4 KiB and
+Automatic selection tries Huffman or FSE on blocks of at least 4 KiB and
 Zstandard on blocks of at least 256 bytes, when the cheaper candidates
-shrink them less than 16 times, and keeps either only when it saves a
-sixteenth, since both decode more slowly. Integers also go to Zstandard
-transposed, as differences, or both, or are split into a stream per byte
-position, of the integers or of their differences, each compressed on its
-own; the first 16 KiB of the block decide which. On text, `auto` then
+shrink them less than 16 times, and keeps each only when it saves a
+sixteenth, since they decode more slowly. FSE, which spends fractions of a
+bit on frequent bytes, replaces Huffman when it saves a thirty-second.
+Integers also go to Zstandard transposed, as differences, or both, or are
+split into a stream per byte position, of the integers or of their
+differences, each compressed on its own; the first 16 KiB of the block
+decide which, and a split must win there by a sixteenth. On text, `auto` then
 writes what `OpenZLGraph.zstd` writes: Zstandard's output plus about 25
 bytes of frame and checksums. Name `zstd` to skip the comparison. Meta's
 C library also compresses text to about Zstandard's size; OpenZL's gains
@@ -383,9 +385,10 @@ pass.
   bytes, and the encoder reproduces 7 of them byte for byte.
 - **Both directions against the C library.** The
   [interoperability check](#interoperability-check) regenerates every
-  reference frame with the C library and has it decode 336 frames from this
+  reference frame with the C library and has it decode 843 frames from this
   encoder: every graph, at eight sizes from empty to just over 1 MiB, with
-  six data patterns.
+  15 data patterns, and records of three widths split into a stream per
+  byte.
 - **Corruption is rejected.** Every truncation and every single-bit flip of
   the checksummed reference frames raises `FormatException`, and the
   rejection tests match each error message in full.
@@ -498,7 +501,7 @@ cc -I"$REF/include" -I"$REF/src" tool/reference.c "$REF/libopenzl.a" \
 dart run tool/check_reference.dart build/reference
 ```
 
-It prints `Verified 108 C fixtures and 336 Dart frames.` The three arguments
+It prints `Verified 108 C fixtures and 843 Dart frames.` The three arguments
 to the C program select a graph, frame version and checksum flags, and it
 reads and writes hex. For example, `echo 616263 | build/reference 0 28 3`
 writes the stored frame for `abc` with both checksums. A graph of `-1`

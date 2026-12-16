@@ -6,6 +6,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:openzl/openzl.dart';
+import 'package:openzl/src/algorithms/fse.dart';
 import 'package:openzl/src/algorithms/huffman.dart';
 import 'package:openzl/src/core/checksum.dart';
 import 'package:openzl/src/core/format.dart';
@@ -484,18 +485,18 @@ void main() {
       final codes =
           words(5000, 4, (_) => const [0, 0, 1, 3, 404][random.nextInt(5)]);
       expect(plan(codes), [TransformId.transposeSplit4, TransformId.toStruct]);
-      // At level 6, a float32 walk splits better on its first 16 KiB, but
-      // Zstandard does better on all 64 KB.
+      // A float32 walk splits better on its first 16 KiB, but Zstandard
+      // does better on all 64 KB.
       final walk = Random(5);
       var x = 20.0;
       final floats = words(16000, 4, float: true, (_) {
         x += (walk.nextDouble() - 0.5) * 0.1;
         return (x * 100).round() / 100;
       });
-      final chosen = choosePlan(floats, OpenZLGraph.auto, 4, 6);
+      final chosen = choosePlan(floats, OpenZLGraph.auto, 4);
       expect(chosen.join, isNull);
       expect(chosen.nodes.first.$1, TransformId.zstd);
-      final codec = OpenZLCodec(level: 6);
+      final codec = OpenZLCodec();
       expect(codec.decode(codec.encode(floats)), floats);
     });
     test('bytes of uneven frequencies are Huffman coded', () {
@@ -523,6 +524,26 @@ void main() {
         TransformId.transpose,
         TransformId.toStruct,
       ]);
+    });
+    test('bytes of skewed frequencies are FSE coded', () {
+      final random = Random(1);
+      // Mostly zeros: about half a bit a byte, where Huffman takes one.
+      final input = Uint8List.fromList([
+        for (var i = 0; i < 8192; i++)
+          random.nextInt(16) == 0 ? random.nextInt(16) : 0,
+      ]);
+      final chosen = choosePlan(input, OpenZLGraph.auto, 1);
+      // Four states from 1000 bytes, and the size.
+      expect(chosen.join?.$1, TransformId.fse);
+      expect(chosen.join?.$2, [4, 0, 32]);
+      // Zstandard's normalized counts, then the bits.
+      expect([for (final p in chosen.inputs) p.nodes.length], [1, 0]);
+      expect(chosen.inputs.first.nodes.single.$1, TransformId.fseCounts);
+      expect(chosen.size, lessThan(8192 ~/ 8));
+      // The bytes, and at most 256 counts of two bytes.
+      expect(chosen.work(8192), (8192 + 4096) + (512 + 4096));
+      final codec = OpenZLCodec();
+      expect(codec.decode(codec.encode(input)), input);
     });
     test('splits stay within the work limit of a frame', () {
       // Each transform that writes is charged its bytes plus 4 KiB.
@@ -632,6 +653,100 @@ void main() {
       for (var s = 1; s < 20; s++) {
         expect(lengths[3 * s], lessThanOrEqualTo(lengths[3 * s - 3]));
       }
+    });
+  });
+  group('FSE encoder', () {
+    // FSE codes [src] in [states] states with the counts [fseNormalize]
+    // gives, checks that the counts and the bytes decode, and returns the
+    // counts.
+    List<int> roundTrip(List<int> src, int states) {
+      final bytes = Uint8List.fromList(src);
+      final counts = List<int>.filled(256, 0);
+      for (final b in bytes) {
+        counts[b]++;
+      }
+      final last = bytes.reduce(max), log = fseTableLog(bytes.length, last);
+      final norm = fseNormalize(counts, bytes.length, log);
+      expect(norm, hasLength(last + 1));
+      expect(norm.reduce((a, b) => a + b), 1 << log);
+      for (var s = 0; s <= last; s++) {
+        expect(norm[s] == 0, counts[s] == 0);
+      }
+      expect(readFseCounts(writeFseCounts(norm, log)), norm);
+      final table = Uint8List(2 * norm.length);
+      for (var s = 0; s < norm.length; s++) {
+        table[2 * s] = norm[s];
+        table[2 * s + 1] = norm[s] >>> 8;
+      }
+      final coded = encodeFse(bytes, norm, states);
+      expect(decodeFse(table, coded, states, bytes.length), bytes);
+      return norm;
+    }
+
+    test('the table log is the one Zstandard picks', () {
+      // 11 bits for large blocks, fewer for small ones, but enough for the
+      // largest byte.
+      expect(fseTableLog(1 << 20, 255), 11);
+      expect(fseTableLog(4096, 255), 9);
+      expect(fseTableLog(100, 255), 7);
+      expect(fseTableLog(10, 1), 5);
+    });
+    test('one byte more than states', () {
+      // 32 slots, the spare one to the count rounded down the most.
+      expect(roundTrip([0, 1, 1], 2), [11, 21]);
+      expect(roundTrip([1, 0, 1, 1, 0], 4), [13, 19]);
+    });
+    test('two values in two or four states', () {
+      final random = Random(3);
+      final src = [
+        for (var i = 0; i < 999; i++) random.nextInt(3) == 0 ? 7 : 3
+      ];
+      roundTrip(src, 2);
+      roundTrip(src, 4);
+    });
+    test('a byte of probability 0.99 takes a fraction of a bit', () {
+      final random = Random(4);
+      final src = [
+        for (var i = 0; i < 4096; i++)
+          random.nextInt(100) == 0 ? 1 + random.nextInt(15) : 0,
+      ];
+      final norm = roundTrip(src, 4);
+      final coded = encodeFse(Uint8List.fromList(src), norm, 4);
+      // About 0.12 bits a byte.
+      expect(coded.length, lessThan(4096 ~/ 8 ~/ 4));
+    });
+    test('rare bytes take a slot each', () {
+      // 200 bytes once each, which would round to no slot, take one each
+      // from the most frequent.
+      final src = [for (var s = 0; s < 200; s++) s, ...List.filled(3896, 255)];
+      src.shuffle(Random(5));
+      final norm = roundTrip(src, 4);
+      expect(norm.sublist(0, 200), everyElement(1));
+      expect(norm[255], 512 - 200);
+    });
+    test('runs of absent bytes are written as repeats', () {
+      // The first absent byte of a run is written as a zero count, the
+      // others as repeats: none, 25 and 223 of them.
+      final random = Random(6);
+      const values = [0, 1, 3, 30, 255];
+      final src = [
+        for (var i = 0; i < 5000; i++) values[random.nextInt(5)],
+      ];
+      roundTrip(src, 2);
+      roundTrip(src, 4);
+    });
+    test('states, sizes and counts are checked', () {
+      final src = Uint8List.fromList([0, 1, 1, 0]);
+      expect(() => encodeFse(src, [16, 16], 3), throwsArgumentError);
+      expect(() => encodeFse(src, [16, 16], 4), throwsArgumentError);
+      // A count of -1, which Zstandard writes for rare bytes.
+      expect(() => encodeFse(src, [31, -1], 2), throwsArgumentError);
+    });
+    test('a byte without a count is coded within the tables', () {
+      // Bounds are checked here when not compiled ahead of time.
+      final src = Uint8List.fromList([0, 1, 2, 255, 1, 0, 255]);
+      expect(encodeFse(src, [16, 16], 2), isNotEmpty);
+      expect(encodeFse(src, [16, 0, 16], 4), isNotEmpty);
     });
   });
 }

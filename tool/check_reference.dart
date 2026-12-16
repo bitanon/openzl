@@ -81,7 +81,7 @@ Future<void> main(List<String> args) async {
   print('Verified ${openzlVectors.length} C fixtures and $count Dart frames.');
 }
 
-const _patterns = 14;
+const _patterns = 15;
 
 // [size] bytes of pattern [k]: bytes, then integers and text that steer
 // the automatic graph to each of its plans.
@@ -92,6 +92,13 @@ Uint8List _pattern(int k, int size, Random random) {
     // Mostly four values, sometimes any of 64: Huffman.
     for (var i = 0; i < size; i++) {
       data[i] = random.nextInt(4) == 0 ? random.nextInt(64) : random.nextInt(4);
+    }
+    return data;
+  }
+  if (k == 14) {
+    // Mostly zeros, sometimes any of 16: FSE.
+    for (var i = 0; i < size; i++) {
+      data[i] = random.nextInt(16) == 0 ? random.nextInt(16) : 0;
     }
     return data;
   }
@@ -126,12 +133,12 @@ Uint8List _pattern(int k, int size, Random random) {
         view.setInt64(i, t, Endian.little);
       case 7: // A 64-bit stride.
         view.setInt64(i, i * 0x10000000 - 5, Endian.little);
-      case 9: // float32 walks in steps of 0.01: ZigZag deltas, Zstandard.
+      case 9: // float32 walks in steps of 0.01: ZigZag deltas, split or not.
         for (var j = 0; j < 8; j += 4) {
           x += (random.nextDouble() - 0.5) * 0.1;
           view.setFloat32(i + j, (x * 100).round() / 100, Endian.little);
         }
-      case 10: // Small codes: transposed, then Zstandard.
+      case 10: // Small codes: a stream per byte position.
         for (var j = 0; j < 8; j += 4) {
           view.setUint32(
               i + j, const [0, 0, 1, 3, 404][random.nextInt(5)], Endian.little);
