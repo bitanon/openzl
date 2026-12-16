@@ -15,6 +15,7 @@ import 'backend.dart';
 import 'entropy.dart';
 import 'numeric.dart';
 import 'plan.dart';
+import 'tokens.dart';
 
 /// Chooses how to store [src], one block, with [graph]. [width] is the
 /// record width for [OpenZLGraph.transpose] and [level] the Zstandard
@@ -38,6 +39,11 @@ Plan choosePlan(Uint8List src, OpenZLGraph graph, int width, [int level = 3]) {
 // The most transforms a block holds: Meta's decoder takes any number, this
 // library's at most 64.
 const _maxNodes = 64;
+
+/// Plans one column of a block split by byte position, in at most
+/// [maxNodes] nodes, as the automatic graph does at Zstandard [level].
+Plan autoColumnPlan(Uint8List column, int maxNodes, int level) =>
+    _autoPlan(column, maxNodes, level, column: true);
 
 // Compares candidate sizes, headers included, and keeps the smallest, of
 // at most [maxNodes] nodes. Zstandard compresses at [level]. A [column] of
@@ -110,8 +116,22 @@ Plan _autoPlan(
           best.size,
           maxNodes,
           level,
-          (data, nodes) => _autoPlan(data, nodes, level, column: true),
+          (data, nodes) => autoColumnPlan(data, nodes, level),
           integers: !column,
+        ) ??
+        best;
+  }
+  // Integers that repeat few values: those values and an index into them
+  // for each integer. Only a whole block, which has every node free, is
+  // tokenized. It adds a pass and a stream to decode, so it must also save
+  // a sixteenth.
+  if (maxNodes == _maxNodes && n >= tokenizeMinimum && best.size * 16 > n) {
+    best = tokenPlan(
+          src,
+          best.size - (best.size >>> 4),
+          maxNodes,
+          (data, nodes, column) =>
+              _autoPlan(data, nodes, level, column: column),
         ) ??
         best;
   }
@@ -145,7 +165,7 @@ Plan _recordPlan(Uint8List src, int width, int level) {
   final split = columnPlan(
     transposed,
     width,
-    (data, nodes) => _autoPlan(data, nodes, level, column: true),
+    (data, nodes) => autoColumnPlan(data, nodes, level),
     min(8, (_maxNodes - 2) ~/ width),
   );
   return split != null && split.size < whole.size ? split : whole;

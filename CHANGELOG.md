@@ -3,14 +3,14 @@
 LZ, Field LZ, Huffman, PIVCO Huffman, FSE, numeric transformer, partition,
 struct split, float, bit split and merge sorted decoding, and blocks that
 store several streams. Automatic selection adds Zstandard, Huffman, FSE,
-64-bit integers, range packing and a stream per byte position, and a
-`level` option sets Zstandard's effort.
+64-bit integers, range packing, a stream per byte position and tokens, and
+a `level` option sets Zstandard's effort.
 
 - ✨ **New**
   - `OpenZLCodec` and `OpenZLEncoder` take a Zstandard `level`, from 1 to
     22, for `OpenZLGraph.zstd` and the Zstandard candidates of `auto` and
     `transpose`. The default, 3, writes the same frames as before. At level
-    9, 1 MiB of logs takes 156 KB instead of 197 and encodes about four
+    9, 1 MiB of logs takes 156 KiB instead of 197 and encodes about four
     times slower; decoding is as fast at every level.
   - The decoder reads Field LZ (standard transform 24) and the blocks Meta's
     C library writes for it, which store several streams and join them.
@@ -56,8 +56,9 @@ store several streams. Automatic selection adds Zstandard, Huffman, FSE,
     a sixteenth smaller. On integers of 16 to 64 bits it also tries
     Zstandard after grouping bytes by position, after differences, or
     both. Frames of logs, JSON, CSV and source code shrink by 34% to 40%,
-    and of 10,000 doubles from 27,373 bytes to 10,449. Such blocks encode
-    and decode more slowly, at Zstandard's speed.
+    and of 10,000 doubles from 27,373 bytes to 10,449, or to 4,190 once
+    tokenized. Such blocks encode and decode more slowly, at Zstandard's
+    speed.
   - The encoder writes blocks that store several streams. `transpose`
     stores each byte position of the records in a stream of its own,
     compressed on its own, when that is smaller, and `auto` does the same
@@ -65,10 +66,19 @@ store several streams. Automatic selection adds Zstandard, Huffman, FSE,
     sixteenth. Each stream may be Huffman coded (standard transform 50), as
     `auto` also codes whole blocks of 4 KiB or more of uneven bytes, or FSE
     coded (49, with its counts in 52) when that is a thirty-second smaller.
-    5,000 sensor records with `transpose` shrink from 9,517 bytes to 3,521,
-    and 1 MiB of 32-bit codes with `auto` from 328 KB to 104. These blocks
-    decode more slowly. `auto` takes up to twice as long to encode
-    integers, and `transpose` up to four times.
+    5,000 sensor records with `transpose` shrink from 9,517 bytes to 3,521.
+    These blocks decode more slowly. `auto` takes up to twice as long to
+    encode integers, and `transpose` up to four times.
+  - `OpenZLGraph.auto` tokenizes blocks of 4 KiB or more of 16, 32 or
+    64-bit integers that repeat few values (standard transform 37) when
+    that saves a sixteenth: the distinct values, sorted, and for each
+    integer its index among them, one byte for up to 256 values and two
+    for more, each stream compressed on its own. Sorting turns a walk
+    through the values into small steps through the indices. 1 MiB of
+    32-bit codes takes 91 KiB instead of 104 with a stream per byte (320
+    in 0.3.0), and 1 MiB of float32 readings in steps of 0.01 takes 113
+    KiB instead of 212 (544 in 0.3.0). Tokenizing makes such blocks up to
+    2.5 times slower to encode.
   - `OpenZLGraph.auto` reads blocks as 64-bit integers too, and bit packs
     differences that lie in a narrow range away from zero as offsets from
     the smallest one (standard transform 35).
@@ -87,7 +97,12 @@ store several streams. Automatic selection adds Zstandard, Huffman, FSE,
     1.8× to 2.4× faster, and Huffman of 16-bit symbols 1.46× faster: they
     read their bits a byte at a time into a window, without bounds checks.
     Frames of Meta's `ZL_GRAPH_FSE` and `ZL_GRAPH_HUFFMAN` benefit too, and
-    1 MiB of 32-bit codes with `auto` decodes 23% faster.
+    1 MiB of float32 readings with `transpose` decodes 1.5× faster.
+  - On the x64 Dart VM (AOT), tokenized integers (standard transforms 36
+    and 37) of 2, 4 or 8 bytes with indices of 1 or 2 bytes decode 6.5× to
+    9.9× faster: each value is copied through typed lists, without bounds
+    checks, instead of as a range of bytes. Frames of Meta's tokenize
+    graphs benefit too.
 
 # 0.3.0
 

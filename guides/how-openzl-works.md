@@ -76,12 +76,20 @@ one with its headers, and keeps the smallest:
    their own, and each stream gets its own candidate from this list. The
    high bytes of small numbers are often constant, and the low bytes suit
    Huffman or FSE.
+9. **Tokens.** For blocks of 4 KiB or more of 16, 32 or 64-bit integers
+   that repeat few values, such as status codes or prices: the distinct
+   values, sorted, and for each integer its index among them, one byte for
+   up to 256 values and two for more. Each of the two streams gets its own
+   candidate from this list. Sorting keeps nearby values at nearby
+   indices, so a walk through the values takes small steps through the
+   indices.
 
 The first 16 KiB of a block decide which shape of Zstandard or columns to
 build for the whole block, columns only if they win there by a sixteenth,
-since Zstandard finds more repeats in the whole block. Entropy coding,
-Zstandard and columns decode more slowly, so each is kept only when it is
-a sixteenth smaller than the best so far. The first
+since Zstandard finds more repeats in the whole block. The first 8 KiB
+decide the width of the tokens, and whether to build them at all.
+Entropy coding, Zstandard, columns and tokens decode more slowly, so each
+is kept only when it is a sixteenth smaller than the best so far. The first
 32 differences decide whether a numeric candidate is worth building at
 all, so the cost of trying stays low. If nothing beats the stored bytes,
 the block is stored, and a frame grows by only its header and checksums.

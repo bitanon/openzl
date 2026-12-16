@@ -28,6 +28,9 @@ a sixteenth smaller. The sensor text above shrinks enough with LZ4 to skip
 that step. Less repetitive text does not, and there `auto` spends about
 the time of a `zstd` encode on top of the other candidates: on a 1 KiB
 log, five to ten times longer than LZ4, for a frame 12 to 35% smaller.
+Integers that repeat few values also get tokenized, which plans their
+values and their indices as two more blocks: 1 MiB of float32 readings in
+steps of 0.01 encodes 2.5 times slower, for a frame 47% smaller.
 
 So:
 
@@ -44,21 +47,22 @@ So:
 `level` sets how hard Zstandard searches for repeats, from 1 to 22, and
 defaults to 3. It changes only the blocks where Zstandard runs: every
 block of `zstd`, and the blocks of `auto` and `transpose` where Zstandard
-wins. Decoding is as fast at every level. With `auto`, in KB per 1 MiB:
+wins. Decoding is as fast at every level. With `auto`, in KiB per 1 MiB:
 
-| 1 MiB of                     | Level 3 |     Level 6 |     Level 9 |  Level 19 |
-| ---------------------------- | ------: | ----------: | ----------: | --------: |
-| Logs                         |     197 |         170 |         156 |       140 |
-| JSON                         |     158 |         133 |         122 |       107 |
-| Source code                  |     208 |         182 |         177 |       157 |
-| float32 readings             |     212 |         200 |         204 |       165 |
-| Encode time, against level 3 |      1× | 2.5 to 3.5× | 3.5 to 4.5× | 35 to 70× |
+| 1 MiB of                          | Level 3 |     Level 6 |     Level 9 |  Level 19 |
+| --------------------------------- | ------: | ----------: | ----------: | --------: |
+| Logs                              |     197 |         170 |         156 |       140 |
+| JSON                              |     158 |         133 |         122 |       107 |
+| Source code                       |     208 |         182 |         177 |       157 |
+| Text encode time, against level 3 |      1× | 2.5 to 3.5× | 3.5 to 4.5× | 35 to 70× |
 
-Integers that `auto` stores as bit-packed differences, such as counters,
-come out the same at every level, but still take up to three times longer
-to encode at level 19, since `auto` tries Zstandard on a sample first.
-Raise the level for data you write once and read often; keep the default
-when encoding speed matters.
+Tokenized integers, such as float32 readings in steps of 0.01, take 112
+to 113 KiB at every level, and 1.7, 2.4 and 16 times as long to encode at
+levels 6, 9 and 19. Integers that `auto` stores as bit-packed differences,
+such as counters, come out the same at every level, but still take up to
+three times longer to encode at level 19, since `auto` tries Zstandard on
+a sample first. Raise the level for data you write once and read often;
+keep the default when encoding speed matters.
 
 ## Small inputs
 

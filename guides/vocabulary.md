@@ -16,7 +16,7 @@ order.
 | **Format version**      | The number in every frame header that says how the rest is laid out. openzl writes 28 and reads 8 to 28.                                            |
 | **Frame**               | One complete compressed message: a header, the blocks and an end marker. `encode` writes one and `decode` reads one.                                |
 | **Generic compression** | Compression that looks for repeated byte strings, such as Zstandard, gzip and LZ4, without knowing what the bytes mean.                             |
-| **Graph**               | The transforms applied to a block, in order. The encoder writes chains, splits, Huffman and FSE; the decoder also reads other graphs that join streams, such as Field LZ. |
+| **Graph**               | The transforms applied to a block, in order. The encoder writes chains, splits, Huffman, FSE and tokenize; the decoder also reads other graphs that join streams, such as Field LZ. |
 | **Header checksum**     | One byte of XXH3 over the frame header.                                                                                                             |
 | **Input limit**         | `maxInputSize`: the most bytes one conversion takes, as data to encode or a frame to decode. None by default.                                       |
 | **LZ4**                 | A fast generic compressor. `auto` tries it on every block larger than a few bytes.                                                                  |
@@ -32,6 +32,7 @@ order.
 | **Stored stream**       | The bytes a block keeps after its transforms run, written as they are.                                                                              |
 | **Stream**              | A sequence of bytes, numbers or records that flows from one transform to the next.                                                                  |
 | **Struct conversion**   | A transform that groups a stream into records of a fixed width.                                                                                     |
+| **Tokenize**            | A transform that stores the distinct values of a stream once, sorted, and for each element its index among them. Few repeated values become small indices. |
 | **Transform**           | One reversible step, such as delta, bit packing or LZ4. The frame records each transform's ID, so any decoder knows how to undo it.                 |
 | **Transpose**           | Rearranges records so that byte 0 of every record comes first, then byte 1, and so on. Columns of similar bytes compress better than mixed records. |
 | **Varint**              | A variable-length integer: 7 bits per byte, small numbers in one byte. Frames use them for sizes and counts.                                        |

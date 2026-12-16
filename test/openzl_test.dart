@@ -8,6 +8,7 @@ import 'dart:typed_data';
 import 'package:openzl/openzl.dart';
 import 'package:openzl/src/algorithms/fse.dart';
 import 'package:openzl/src/algorithms/huffman.dart';
+import 'package:openzl/src/algorithms/tokenize.dart';
 import 'package:openzl/src/core/checksum.dart';
 import 'package:openzl/src/core/format.dart';
 import 'package:openzl/src/encoding/backend.dart';
@@ -457,14 +458,19 @@ void main() {
       final random = Random(5);
       var x = 20.0, y = 100.0;
       const deltas = [TransformId.zigzag, ...packed];
-      // Few distinct codes: each byte position in a stream of its own.
-      final codes =
-          words(2000, 4, (_) => const [0, 0, 1, 3, 404][random.nextInt(5)]);
+      // A random low byte above few distinct codes: each byte position in a
+      // stream of its own.
+      final codes = words(
+          2000,
+          4,
+          (_) =>
+              random.nextInt(256) |
+              const [0, 0, 1, 3, 4][random.nextInt(5)] << 8);
       expect(plan(codes), [TransformId.transposeSplit4, TransformId.toStruct]);
-      // A float32 walk in steps of 0.01.
+      // A float32 walk in steps of 0.001.
       final floats = words(5000, 4, float: true, (_) {
         x += (random.nextDouble() - 0.5) * 0.1;
-        return (x * 100).round() / 100;
+        return (x * 1000).round() / 1000;
       });
       expect(plan(floats), [TransformId.zstd, TransformId.fromNum, ...deltas]);
       // A float64 walk: the bytes of its deltas in a stream each.
@@ -482,8 +488,12 @@ void main() {
     test('a split that wins the sample is checked on the whole block', () {
       // Past the first 16 KiB, the codes still split.
       final random = Random(12);
-      final codes =
-          words(5000, 4, (_) => const [0, 0, 1, 3, 404][random.nextInt(5)]);
+      final codes = words(
+          5000,
+          4,
+          (_) =>
+              random.nextInt(256) |
+              const [0, 0, 1, 3, 4][random.nextInt(5)] << 8);
       expect(plan(codes), [TransformId.transposeSplit4, TransformId.toStruct]);
       // A float32 walk splits better on its first 16 KiB, but Zstandard
       // does better on all 64 KB.
@@ -493,11 +503,44 @@ void main() {
         x += (walk.nextDouble() - 0.5) * 0.1;
         return (x * 100).round() / 100;
       });
-      final chosen = choosePlan(floats, OpenZLGraph.auto, 4);
+      Plan columns(Uint8List data, int nodes) => autoColumnPlan(data, nodes, 3);
+      final head = Uint8List.sublistView(floats, 0, 16384);
+      expect(reshapePlan(head, head.length, 64, 3, columns)?.join?.$1,
+          TransformId.transposeSplit4);
+      final chosen = reshapePlan(floats, floats.length, 64, 3, columns)!;
       expect(chosen.join, isNull);
       expect(chosen.nodes.first.$1, TransformId.zstd);
-      final codec = OpenZLCodec();
-      expect(codec.decode(codec.encode(floats)), floats);
+    });
+    test('integers of few values are tokenized', () {
+      final random = Random(5);
+      // Few distinct codes: the sorted codes, stored, then their indices.
+      final codes =
+          words(2000, 4, (_) => const [0, 0, 1, 3, 404][random.nextInt(5)]);
+      expect(plan(codes), [TransformId.tokenizeNumeric, TransformId.toNum]);
+      final chosen = choosePlan(codes, OpenZLGraph.auto, 4);
+      final [alphabet, indices] = chosen.inputs;
+      expect(alphabet.data, words(4, 4, (i) => const [0, 1, 3, 404][i]));
+      // Both streams become integers: of 4 bytes, then of 1.
+      expect(alphabet.nodes.single.$1, TransformId.fromNum);
+      expect(alphabet.nodes.single.$2, [2]);
+      expect(indices.nodes.last.$1, TransformId.fromNum);
+      expect(indices.nodes.last.$2, [0]);
+      // A float32 walk in steps of 0.01 visits few values, more than 256:
+      // its indices take two bytes, and small steps.
+      var x = 20.0;
+      final floats = words(16000, 4, float: true, (_) {
+        x += (random.nextDouble() - 0.5) * 0.1;
+        return (x * 100).round() / 100;
+      });
+      expect(plan(floats), [TransformId.tokenizeNumeric, TransformId.toNum]);
+      final walk = choosePlan(floats, OpenZLGraph.auto, 4);
+      expect(walk.inputs.last.nodes.last.$2, [1]);
+      expect(walk.size * 2,
+          lessThan(choosePlan(floats, OpenZLGraph.zstd, 4).size));
+      // Text does not save a sixteenth.
+      final text = Uint8List.fromList(
+          List.generate(8192, (i) => 'tokens '.codeUnitAt(i % 7)));
+      expect(plan(text).first, isNot(TransformId.tokenizeNumeric));
     });
     test('bytes of uneven frequencies are Huffman coded', () {
       final random = Random(7);
@@ -596,6 +639,133 @@ void main() {
           width == 2 ? TransformId.transposeSplit2 : TransformId.transposeSplit,
         );
         expect(chosen.inputs, hasLength(width));
+      }
+    });
+  });
+
+  group('Tokenize', () {
+    // Little-endian integers of [width] bytes; 8-byte ones as (low, high)
+    // pairs of 32-bit words.
+    Uint8List ints(List<int> values, int width) {
+      final out = Uint8List(values.length * width);
+      final view = ByteData.sublistView(out);
+      for (var i = 0; i < values.length; i++) {
+        switch (width) {
+          case 1:
+            out[i] = values[i];
+          case 2:
+            view.setUint16(2 * i, values[i], Endian.little);
+          default:
+            view.setUint32(4 * i, values[i], Endian.little);
+        }
+      }
+      return out;
+    }
+
+    test('integers become their sorted values and an index each', () {
+      // Values sort as unsigned numbers.
+      final t2 =
+          tokenizeInts(ints([300, 7, 300, 65535, 7, 7, 1000, 300], 2), 2, 8)!;
+      expect(t2.alphabet, ints([7, 300, 1000, 65535], 2));
+      expect(t2.indices, [1, 0, 1, 3, 0, 0, 2, 1]);
+      expect(t2.indexWidth, 1);
+      final t4 = tokenizeInts(
+          ints([0x80000000, 5, 0x80000000, 5, 0xffffffff, 9], 4), 4, 6)!;
+      expect(t4.alphabet, ints([5, 9, 0x80000000, 0xffffffff], 4));
+      expect(t4.indices, [2, 0, 2, 0, 3, 1]);
+      // (low, high) words: 2, then 2^32 + 0xffffffff, then 2^63 + 1.
+      final t8 = tokenizeInts(
+          ints([1, 0x80000000, 2, 0, 0xffffffff, 1, 2, 0], 4), 8, 4)!;
+      expect(t8.alphabet, ints([2, 0, 0xffffffff, 1, 1, 0x80000000], 4));
+      expect(t8.indices, [2, 0, 1, 0]);
+      for (final (t, width) in [(t2, 2), (t4, 4), (t8, 8)]) {
+        expect(
+          untokenize(t.alphabet, width, t.indices, t.indexWidth),
+          switch (width) {
+            2 => ints([300, 7, 300, 65535, 7, 7, 1000, 300], 2),
+            4 => ints([0x80000000, 5, 0x80000000, 5, 0xffffffff, 9], 4),
+            _ => ints([1, 0x80000000, 2, 0, 0xffffffff, 1, 2, 0], 4),
+          },
+        );
+      }
+    });
+    test('more than 256 values take 2-byte indices', () {
+      // 3000 values, four times each: the table grows twice.
+      final values = [
+        for (var round = 0; round < 4; round++)
+          for (var i = 0; i < 3000; i++) (i * 2654435761 + round) % 3000,
+      ];
+      final input = ints([for (final v in values) v * 1000003], 4);
+      final t = tokenizeInts(input, 4, 3000)!;
+      expect(t.indexWidth, 2);
+      expect(t.alphabet, ints([for (var v = 0; v < 3000; v++) v * 1000003], 4));
+      expect(t.indices, ints(values, 2));
+      expect(untokenize(t.alphabet, 4, t.indices, 2), input);
+    });
+    test('too many or too dense values are not tokenized', () {
+      final input = ints([for (var i = 0; i < 40; i++) i % 5 * 1000], 4);
+      expect(tokenizeInts(input, 4, 5), isNotNull);
+      expect(tokenizeInts(input, 4, 4), isNull);
+      // 100 values from 0 to 99 fill their range: a range pack stores them.
+      final dense = ints([for (var i = 0; i < 300; i++) i % 100], 4);
+      expect(tokenizeInts(dense, 4, 100), isNull);
+      // 90 of 0 to 100 do not fill nine tenths.
+      final sparse = ints(
+          [for (var i = 0; i < 300; i++) i % 90 + (i % 90 >= 45 ? 11 : 0)], 4);
+      expect(tokenizeInts(sparse, 4, 100)?.alphabet.length, 360);
+    });
+    test('a sample promises the bits of indices or of their steps', () {
+      // 0 to 3 in turn: two bits an index, but steps of +1, and of -3 to
+      // start again, take about one.
+      final cycle = ints([for (var i = 0; i < 16; i++) i % 4], 4);
+      final found = tokenBits(cycle, 4)!;
+      expect(found.values, 4);
+      expect(found.bits, closeTo(1.014098, 1e-6));
+      // A fifth value passes a quarter of 16.
+      expect(
+          tokenBits(ints([for (var i = 0; i < 16; i++) i % 5], 4), 4), isNull);
+      // As 8-byte values, the same words cycle through four pairs.
+      final pairs =
+          tokenBits(ints([for (var i = 0; i < 32; i++) i % 8], 4), 8)!;
+      expect(pairs.values, 4);
+      expect(pairs.bits, closeTo(1.014098, 1e-6));
+    });
+    test('the decoder reads each width from any alignment', () {
+      final random = Random(13);
+      for (final width in [1, 2, 3, 4, 8]) {
+        for (final indexWidth in [1, 2, 4]) {
+          // 300 entries, so 2-byte indices pass 255; at an odd offset.
+          final size = indexWidth == 1 ? 200 : 300;
+          final bytes = Uint8List(1 + size * width);
+          for (var i = 1; i < bytes.length; i++) {
+            bytes[i] = random.nextInt(256);
+          }
+          final alphabet = Uint8List.sublistView(bytes, 1);
+          const count = 500;
+          final picks = [for (var i = 0; i < count; i++) random.nextInt(size)];
+          final indices = Uint8List(count * indexWidth);
+          for (var i = 0; i < count; i++) {
+            indices[i * indexWidth] = picks[i] & 255;
+            if (indexWidth > 1) {
+              indices[i * indexWidth + 1] = picks[i] >>> 8;
+            }
+          }
+          final expected = <int>[
+            for (final p in picks)
+              ...alphabet.sublist(p * width, (p + 1) * width),
+          ];
+          expect(untokenize(alphabet, width, indices, indexWidth), expected);
+          // An index past the alphabet, last.
+          indices[(count - 1) * indexWidth] = size & 255;
+          if (indexWidth > 1) {
+            indices[(count - 1) * indexWidth + 1] = size >>> 8;
+          }
+          expect(
+            () => untokenize(alphabet, width, indices, indexWidth),
+            throwsA(isA<FormatException>()
+                .having((e) => e.message, 'message', 'Invalid token index')),
+          );
+        }
       }
     });
   });

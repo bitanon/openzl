@@ -31,7 +31,7 @@ lib/
       bit_split.dart  merge_sorted.dart  delta64.dart  delta64_web.dart
     encoding/            the encoder's own steps
       header.dart  block.dart  plan.dart  select.dart  numeric.dart
-      entropy.dart  backend.dart
+      entropy.dart  backend.dart  tokens.dart
     decoding/            the decoder's own steps
       header.dart  block.dart  nodes.dart  restore.dart  join.dart
       transforms.dart
@@ -78,7 +78,13 @@ Huffman or FSE, whichever is smaller once FSE's slower encoding is paid
 for, then the Zstandard chains and the splits of integers into one stream
 per byte position, each column planned by `_autoPlan` again. The chains
 and splits are ranked on a 16 KiB sample, a split winning only by a
-sixteenth, and each is kept only if it saves a sixteenth. The coders live
+sixteenth, and each is kept only if it saves a sixteenth. Last,
+`tokenPlan` in `tokens.dart` tokenizes a whole block of integers that
+repeat few values, if that too saves a sixteenth: `tokenBits` judges each
+width on the first 8 KiB, by the entropy of the indices or of their
+steps, and `tokenizeInts` hashes the block, sorts the distinct values and
+writes the indices. Its alphabet and indices are planned by `_autoPlan`
+again, the alphabet in at most eight nodes. The coders live
 in `algorithms/huffman.dart` and `algorithms/fse.dart`, beside their
 decoders. `Plan.work` bounds what a plan costs the decoder's
 `WorkBudget`, and a split that would pass it is dropped. The 64-bit
@@ -148,8 +154,9 @@ The Zstandard transform calls the `archive` package with
 `throwOnError: true`; without it, corrupt input decodes to whatever came
 out.
 
-The FSE coders in `algorithms/fse.dart` and the Huffman decoders in
-`algorithms/huffman.dart` skip the Dart VM's bounds checks in
+The FSE coders in `algorithms/fse.dart`, the Huffman decoders in
+`algorithms/huffman.dart` and the lookup of tokens in
+`algorithms/tokenize.dart` skip the Dart VM's bounds checks in
 ahead-of-time code (`@pragma('vm:unsafe:no-bounds-checks')`). A comment
 above each proves every index in range whatever the frame holds; a change
 to such a function must keep that proof true, and the tests run compiled

@@ -81,7 +81,7 @@ Future<void> main(List<String> args) async {
   print('Verified ${openzlVectors.length} C fixtures and $count Dart frames.');
 }
 
-const _patterns = 15;
+const _patterns = 17;
 
 // [size] bytes of pattern [k]: bytes, then integers and text that steer
 // the automatic graph to each of its plans.
@@ -133,12 +133,13 @@ Uint8List _pattern(int k, int size, Random random) {
         view.setInt64(i, t, Endian.little);
       case 7: // A 64-bit stride.
         view.setInt64(i, i * 0x10000000 - 5, Endian.little);
-      case 9: // float32 walks in steps of 0.01: ZigZag deltas, split or not.
+      case 9: // float32 walks in steps of 0.01: ZigZag deltas, split or
+        // not, or tokenized with deltas of the indices.
         for (var j = 0; j < 8; j += 4) {
           x += (random.nextDouble() - 0.5) * 0.1;
           view.setFloat32(i + j, (x * 100).round() / 100, Endian.little);
         }
-      case 10: // Small codes: a stream per byte position.
+      case 10: // Small codes: a stream per byte position, or tokenized.
         for (var j = 0; j < 8; j += 4) {
           view.setUint32(
               i + j, const [0, 0, 1, 3, 404][random.nextInt(5)], Endian.little);
@@ -146,6 +147,13 @@ Uint8List _pattern(int k, int size, Random random) {
       case 11: // A float64 walk: transposed ZigZag deltas.
         x *= 1 + (random.nextDouble() - 0.5) * 0.002;
         view.setFloat64(i, x, Endian.little);
+      case 15: // 300 codes of 32 bits: tokenized with 2-byte indices.
+        for (var j = 0; j < 8; j += 4) {
+          view.setUint32(i + j, random.nextInt(300) * 1000003, Endian.little);
+        }
+      case 16: // 12 values of 64 bits: tokenized as 8-byte integers.
+        view.setInt64(
+            i, (random.nextInt(12) + 1) * 0x0123456789abcdef, Endian.little);
       default: // 32-bit deltas of 1000 plus 0 to 99: range-packed.
         for (var j = 0; j < 8; j += 4) {
           t += 1000 + random.nextInt(100);

@@ -35,8 +35,9 @@ order, which is little-endian on every platform Dart runs on. With
 
 The encoder has no transform for floating-point numbers. The 10,000
 temperatures as 64-bit doubles take 80,000 bytes, and `auto` brings them
-to 10,449 by grouping their bytes and handing them to Zstandard, which
-alone reaches 11,615. As integers they take 3,791. When the values have a
+to 4,190 by tokenizing them: it stores each distinct double once and a
+small index for each reading. Zstandard alone reaches 11,615. As integers
+they take 3,791. When the values have a
 fixed precision, scale them to integers first: hundredths of a degree,
 cents instead of currency units, milliseconds instead of fractional
 seconds.
