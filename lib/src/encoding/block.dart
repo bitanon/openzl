@@ -19,8 +19,17 @@ Uint8List writeBlock(
   final end = start + plan.size;
   final out = Uint8List(end + (checksum ? 8 : 0) + (start == 0 ? 0 : 1))
     ..setAll(0, frameHeader)
-    ..setAll(start, plan.prefix)
-    ..setAll(start + plan.prefix.length, plan.data);
+    ..setAll(start, plan.prefix);
+  var p = start + plan.prefix.length;
+  if (plan.join == null) {
+    // A chain stores one stream.
+    out.setAll(p, plan.data);
+  } else {
+    for (final stream in plan.stored) {
+      out.setAll(p, stream);
+      p += stream.length;
+    }
+  }
   if (checksum) {
     final words = ByteData.sublistView(out);
     words.setUint32(end, hash32(block), Endian.little);

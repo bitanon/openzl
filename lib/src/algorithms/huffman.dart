@@ -105,6 +105,155 @@ void _decode(
   }
 }
 
+/// The length in bits of the Huffman code of each byte value with a count
+/// in [counts], at most [maxBits]; 0 for a byte that does not occur. At
+/// least two bytes must occur, and [maxBits] must fit them all.
+///
+/// The code is complete, as [HuffmanTable] requires: its lengths fill the
+/// code space exactly.
+Uint8List huffmanLengths(List<int> counts, int maxBits) {
+  final symbols = [
+    for (var s = 0; s < counts.length; s++)
+      if (counts[s] > 0) s,
+  ]..sort((a, b) {
+      final d = counts[a] - counts[b];
+      return d != 0 ? d : a - b;
+    });
+  // The rarest symbols, then the parents of two nodes each, built in
+  // order of weight: the two smallest come from the front of either list.
+  final m = symbols.length, nodes = 2 * m - 1;
+  final weight = List<int>.filled(nodes, 0), up = List<int>.filled(nodes, 0);
+  for (var i = 0; i < m; i++) {
+    weight[i] = counts[symbols[i]];
+  }
+  var leaf = 0, inner = m;
+  for (var next = m; next < nodes; next++) {
+    for (var k = 0; k < 2; k++) {
+      final int pick;
+      if (leaf < m && (inner >= next || weight[leaf] <= weight[inner])) {
+        pick = leaf++;
+      } else {
+        pick = inner++;
+      }
+      up[pick] = next;
+      weight[next] += weight[pick];
+    }
+  }
+  // Depths from the root down, as numbers of codes of each length.
+  final depth = List<int>.filled(nodes, 0);
+  final lengths = List<int>.filled(m + 1, 0);
+  var longest = 0;
+  for (var i = nodes - 2; i >= 0; i--) {
+    depth[i] = depth[up[i]] + 1;
+    if (i < m) {
+      lengths[depth[i]]++;
+      if (depth[i] > longest) {
+        longest = depth[i];
+      }
+    }
+  }
+  // Codes past the limit move up in pairs: one takes its parent's place,
+  // and the other joins a shorter code moved one level down.
+  for (var i = longest; i > maxBits; i--) {
+    while (lengths[i] > 0) {
+      var j = i - 2;
+      while (lengths[j] == 0) {
+        j--;
+      }
+      lengths[i] -= 2;
+      lengths[i - 1]++;
+      lengths[j + 1] += 2;
+      lengths[j]--;
+    }
+  }
+  // The most frequent symbols take the shortest codes.
+  final out = Uint8List(counts.length);
+  var length = 1;
+  for (var i = m - 1; i >= 0; i--) {
+    while (lengths[length] == 0) {
+      length++;
+    }
+    out[symbols[i]] = length;
+    lengths[length]--;
+  }
+  return out;
+}
+
+/// The weights of the code [lengths], as [HuffmanTable] reads them: `log +
+/// 1 - length` for the longest length `log`, 0 for an absent symbol, up to
+/// the last symbol present.
+Uint8List huffmanWeights(Uint8List lengths) {
+  var log = 0, last = 0;
+  for (var s = 0; s < lengths.length; s++) {
+    if (lengths[s] != 0) {
+      last = s;
+      if (lengths[s] > log) {
+        log = lengths[s];
+      }
+    }
+  }
+  final weights = Uint8List(last + 1);
+  for (var s = 0; s <= last; s++) {
+    if (lengths[s] != 0) {
+      weights[s] = log + 1 - lengths[s];
+    }
+  }
+  return weights;
+}
+
+/// Huffman codes [src], bytes, with the code of [weights], as
+/// [decodeHuffman] reads one stream. [bits] is the number of bits the codes
+/// take. The last byte holds a 1 bit above the last code.
+Uint8List encodeHuffman(Uint8List src, Uint8List weights, int bits) {
+  // The codes of the decoding table: longer codes, of lower weights, come
+  // first, and the symbols of one length in order.
+  final ranks = List<int>.filled(14, 0);
+  var sum = 0;
+  for (final w in weights) {
+    ranks[w]++;
+    if (w != 0) {
+      sum += 1 << (w - 1);
+    }
+  }
+  final log = sum.bitLength - 1;
+  var start = 0;
+  for (var w = 1; w <= log + 1; w++) {
+    final count = ranks[w];
+    ranks[w] = start;
+    start += count << (w - 1);
+  }
+  final codes = Uint16List(256), lengths = Uint8List(256);
+  for (var s = 0; s < weights.length; s++) {
+    final w = weights[s];
+    if (w != 0) {
+      codes[s] = ranks[w] >>> (w - 1);
+      lengths[s] = log + 1 - w;
+      ranks[w] += 1 << (w - 1);
+    }
+  }
+  // The decoder reads from the end, so the last byte goes first. Fewer than
+  // 16 bits wait in the accumulator, so it holds at most 28: exact on JS.
+  final out = Uint8List((bits + 8) >>> 3);
+  var acc = 0, used = 0, p = 0;
+  for (var i = src.length - 1; i >= 0; i--) {
+    final s = src[i];
+    acc |= codes[s] << used;
+    used += lengths[s];
+    if (used >= 16) {
+      out[p++] = acc & 255;
+      out[p++] = (acc >>> 8) & 255;
+      acc >>>= 16;
+      used -= 16;
+    }
+  }
+  acc |= 1 << used;
+  for (used++; used > 0; used -= 8) {
+    out[p++] = acc & 255;
+    acc >>>= 8;
+  }
+  return out;
+}
+
 /// The decoding table of Huffman weights, one per symbol, 0 if absent. A
 /// weight `w` stands for a code of `log + 1 - w` bits.
 final class HuffmanTable {

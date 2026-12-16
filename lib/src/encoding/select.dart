@@ -12,6 +12,7 @@ import '../core/format.dart';
 import '../core/writer.dart';
 import '../graph.dart';
 import 'backend.dart';
+import 'entropy.dart';
 import 'numeric.dart';
 import 'plan.dart';
 
@@ -23,7 +24,7 @@ Plan choosePlan(Uint8List src, OpenZLGraph graph, int width, [int level = 3]) {
     return Plan(src);
   }
   return switch (graph) {
-    OpenZLGraph.auto => _autoPlan(src, 8, level),
+    OpenZLGraph.auto => _autoPlan(src, _maxNodes, level),
     OpenZLGraph.store => Plan(src),
     OpenZLGraph.bitpack => _bitpackPlan(src, scanBytes(src).$1),
     OpenZLGraph.delta32 => deltaPlan(src, 4)!,
@@ -34,9 +35,19 @@ Plan choosePlan(Uint8List src, OpenZLGraph graph, int width, [int level = 3]) {
   };
 }
 
+// The most transforms a block holds: Meta's decoder takes any number, this
+// library's at most 64.
+const _maxNodes = 64;
+
 // Compares candidate sizes, headers included, and keeps the smallest, of
-// at most [maxNodes] nodes. Zstandard compresses at [level].
-Plan _autoPlan(Uint8List src, int maxNodes, int level) {
+// at most [maxNodes] nodes. Zstandard compresses at [level]. A [column] of
+// a split block is not split again.
+Plan _autoPlan(
+  Uint8List src,
+  int maxNodes,
+  int level, {
+  bool column = false,
+}) {
   final n = src.length;
   final stored = Plan(src);
   if (n <= 8) {
@@ -60,8 +71,10 @@ Plan _autoPlan(Uint8List src, int maxNodes, int level) {
       best = packed;
     }
   }
-  if (n >= 32) {
-    for (final width in const [4, 2, 1, 8]) {
+  // Numeric plans take up to five nodes. A column holds one byte of each
+  // integer.
+  if (n >= 32 && maxNodes >= 5) {
+    for (final width in column ? const [1] : const [4, 2, 1, 8]) {
       // A plan that compresses 16 times leaves little for another width.
       if (best.size * 16 <= n) {
         break;
@@ -79,10 +92,28 @@ Plan _autoPlan(Uint8List src, int maxNodes, int level) {
   if (lz != null && lz.size < best.size) {
     best = lz;
   }
+  // Huffman, for bytes of uneven frequencies that repeat few strings. It
+  // decodes slower than the plans above, so it must save a sixteenth, as a
+  // whole split did before its columns were planned.
+  final target = column ? best.size : best.size - (best.size >>> 4);
+  if (n >= (column ? columnHuffmanMinimum : huffmanMinimum) &&
+      maxNodes >= 2 &&
+      best.size * 16 > n &&
+      huffmanMayWin(src, target)) {
+    best = huffmanPlan(src, byteCounts(src), target) ?? best;
+  }
   // Zstandard, unless the cheaper plans already compress 16 times or to
   // fewer bytes than its setup time is worth.
   if (n >= zstdMinimum && best.size * 16 > n && best.size >= 128) {
-    best = zstdPlan(src, best.size, maxNodes, level) ?? best;
+    best = reshapePlan(
+          src,
+          best.size,
+          maxNodes,
+          level,
+          (data, nodes) => _autoPlan(data, nodes, level, column: true),
+          integers: !column,
+        ) ??
+        best;
   }
   return best;
 }
@@ -93,16 +124,31 @@ Plan _bitpackPlan(Uint8List src, int bits) => Plan(pack(src, bits), [
     ]);
 
 // Groups the records of [width] bytes in [src] by byte position, then
-// stores the result with [_autoPlan], in the 5 nodes the 8 of a block
-// leave.
+// stores the result with [_autoPlan] in one stream, or each position in a
+// stream of its own, whichever is smaller.
 Plan _recordPlan(Uint8List src, int width, int level) {
-  final next = _autoPlan(transposeBytes(src, width), 5, level);
-  return Plan(next.data, [
-    ...next.nodes,
+  final transposed = transposeBytes(src, width);
+  final whole = _autoPlan(transposed, 5, level).then([
     (TransformId.fromStruct, varint(src.length ~/ width)),
     (TransformId.transpose, const []),
     (TransformId.toStruct, const []),
   ]);
+  // The split and its conversion take two nodes, each column at least one.
+  // Splitting what already compresses 16 times gains little, and what does
+  // not compress at all, nothing.
+  if (width < 2 ||
+      width > _maxNodes - 2 ||
+      whole.size * 16 <= src.length ||
+      whole.size >= src.length) {
+    return whole;
+  }
+  final split = columnPlan(
+    transposed,
+    width,
+    (data, nodes) => _autoPlan(data, nodes, level, column: true),
+    min(8, (_maxNodes - 2) ~/ width),
+  );
+  return split != null && split.size < whole.size ? split : whole;
 }
 
 // Compresses [src] with LZ4.

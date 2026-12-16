@@ -11,7 +11,7 @@ import 'decoding/header.dart';
 
 /// Reads a single known-size, serial OpenZL frame (versions 8 through 28).
 ///
-/// Only linear graphs of supported standard transforms are accepted.
+/// Only graphs of supported standard transforms are accepted.
 /// Invalid or unsupported frames throw [FormatException]. Checksums are
 /// verified whenever present, regardless of the encoding configuration.
 /// Each transform that writes bytes counts them plus 4 KiB, and the

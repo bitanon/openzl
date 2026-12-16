@@ -28,19 +28,23 @@ void checkOutputSize(int size, int limit) {
 /// charged its bytes plus 4 KiB, about the time a Zstandard call takes to
 /// start, and a frame may spend eight times its output size plus 64 KiB.
 /// Real graphs write each byte a few times, the C library's at most three
-/// and this encoder's four, in few large blocks.
+/// and this encoder's six, in few large blocks.
 final class WorkBudget {
   /// The budget of a frame that decodes to [size] bytes.
-  WorkBudget(int size) : _left = size * 8 + _allowance;
+  WorkBudget(int size) : _left = limit(size);
 
-  static const _transformCost = 4 << 10, _allowance = 64 << 10;
+  /// What a transform costs on top of the bytes it writes.
+  static const transformCost = 4 << 10;
+
+  /// The work a frame that decodes to [size] bytes may spend.
+  static int limit(int size) => size * 8 + (64 << 10);
 
   int _left;
 
   /// Charges a transform that wrote [bytes] bytes. Throws
   /// [FormatException] once the budget is spent.
   void charge(int bytes) {
-    _left -= bytes + _transformCost;
+    _left -= bytes + transformCost;
     if (_left < 0) {
       throw const FormatException('OpenZL transforms exceed work limit');
     }

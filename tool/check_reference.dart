@@ -61,16 +61,40 @@ Future<void> main(List<String> args) async {
       }
     }
   }
+  // Records split into a stream per byte position: transposeSplit takes
+  // its count of inputs from the block for widths other than 2, 4 and 8.
+  for (final width in [3, 4, 16]) {
+    final records = Uint8List(width * 20000);
+    for (var i = 0; i < records.length; i++) {
+      records[i] =
+          i % width == 0 ? i ~/ width : const [0, 0, 1, 7][random.nextInt(4)];
+    }
+    final frame = OpenZLCodec(
+      graph: OpenZLGraph.transpose,
+      recordWidth: width,
+    ).encode(records);
+    if (await reference(-1, 28, 0, _hex(frame)) != _hex(records)) {
+      throw StateError('Mismatch for records of $width bytes');
+    }
+    count++;
+  }
   print('Verified ${openzlVectors.length} C fixtures and $count Dart frames.');
 }
 
-const _patterns = 13;
+const _patterns = 14;
 
 // [size] bytes of pattern [k]: bytes, then integers and text that steer
 // the automatic graph to each of its plans.
 Uint8List _pattern(int k, int size, Random random) {
   final data = Uint8List(size);
   final view = ByteData.sublistView(data);
+  if (k == 13) {
+    // Mostly four values, sometimes any of 64: Huffman.
+    for (var i = 0; i < size; i++) {
+      data[i] = random.nextInt(4) == 0 ? random.nextInt(64) : random.nextInt(4);
+    }
+    return data;
+  }
   if (k < 6) {
     for (var i = 0; i < size; i++) {
       data[i] = switch (k) {

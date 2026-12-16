@@ -22,11 +22,11 @@ encoder to skip the comparison.
 
 | Graph       | What the encoder does                                                                                                      |
 | ----------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `auto`      | Tries stored, constant, bit-packed, numeric (8 to 64-bit), LZ4 and Zstandard candidates per block, keeps the smallest. |
+| `auto`      | Tries stored, constant, bit-packed, numeric (8 to 64-bit), LZ4, Huffman, Zstandard and column candidates per block, keeps the smallest. |
 | `store`     | Writes the bytes as they are.                                                                                              |
 | `bitpack`   | Stores each byte in as many bits as the largest byte of the block needs.                                                   |
 | `delta32`   | Reads 32-bit little-endian integers and bit packs the ZigZag-encoded differences. Takes a multiple of 4 bytes.            |
-| `transpose` | Groups the first byte of every record, then the second, and so on, then runs `auto` on the result.                         |
+| `transpose` | Groups the first byte of every record, then the second, and so on, then runs `auto` on the result, or on each group in a stream of its own. |
 | `lz4`       | Compresses each block with LZ4.                                                                                            |
 | `zstd`      | Compresses each block with Zstandard at `level`, 3 by default.                                                             |
 
@@ -57,7 +57,7 @@ Records of the same width, such as RGB pixels or structs of numeric fields,
 put unrelated bytes side by side: red, green, blue, red, green, blue.
 `transpose` groups them by position, so all the red bytes come first, then
 all the green, then all the blue, and `auto` then finds the structure in
-each group:
+the groups together, or in each group on its own when that is smaller:
 
 ```dart
 const rgb = OpenZLCodec(graph: OpenZLGraph.transpose, recordWidth: 3);
@@ -68,7 +68,7 @@ final frame = rgb.encode(pixels); // pixels.length is a multiple of 3
 defaults to 4. The input must hold whole records, or `encode` throws
 `ArgumentError`. In the showcase, a 128 by 128 RGB gradient of 49,152 bytes
 becomes a 953-byte frame, and 5,000 sensor records of 8 bytes go from
-40,000 bytes to 4,558. Standalone Zstandard writes 34,629 and 20,696 bytes
+40,000 bytes to 3,521. Standalone Zstandard writes 34,629 and 20,696 bytes
 for the same inputs.
 
 Even better than records are separate columns: see

@@ -51,9 +51,10 @@ Transforms can be chained, up to 64 in one block, and a frame can hold many
 blocks. Without a bound, a small frame could make the decoder rewrite the
 same megabytes many times. Each transform that writes bytes is charged for
 them plus 4 KiB, and a frame may spend at most eight times its output size
-plus 64 KiB. Real frames stay far below that: Meta's C library writes each
-byte at most three times and this encoder at most four. A frame that
-passes the limit fails with `OpenZL transforms exceed work limit`.
+plus 64 KiB. Real frames stay below that: Meta's C library writes each
+byte at most three times and this encoder at most six, and it keeps every
+block of its own within the limit. A frame that passes the limit fails
+with `OpenZL transforms exceed work limit`.
 
 ## What the errors mean
 

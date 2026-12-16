@@ -6,8 +6,11 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:openzl/openzl.dart';
+import 'package:openzl/src/algorithms/huffman.dart';
 import 'package:openzl/src/core/checksum.dart';
 import 'package:openzl/src/core/format.dart';
+import 'package:openzl/src/encoding/backend.dart';
+import 'package:openzl/src/encoding/plan.dart';
 import 'package:openzl/src/encoding/select.dart';
 import 'package:test/test.dart';
 
@@ -47,6 +50,28 @@ void main() {
         checksum: false,
       );
       expect(codec.encode(input), frame);
+      expect(codec.decode(frame), input);
+    });
+    test('transpose split into a stream per byte position', () {
+      // 32 records of 'a' and a counter from '0': a transpose split
+      // (standard transform 30) of a constant and of byte deltas. Verified
+      // by the C decoder.
+      final input = [
+        for (var i = 0; i < 32; i++) ...[0x61, 0x30 + i]
+      ];
+      const codec = OpenZLCodec(
+        graph: OpenZLGraph.transpose,
+        recordWidth: 2,
+        checksum: false,
+      );
+      final frame = codec.encode(input);
+      expect(
+        frame,
+        fromHex(
+          'dca5b1d70001410902008616229060790a2b0000000000000000110001010'
+          '11f3020016100',
+        ),
+      );
       expect(codec.decode(frame), input);
     });
     group('Field LZ sequences the C encoder never writes', () {
@@ -318,12 +343,14 @@ void main() {
   });
 
   group('Automatic plans', () {
-    // The transforms the automatic graph picks, in decoder order, for
-    // [input]; checks that it round-trips.
+    // The transforms the automatic graph picks, in decoder order, a join
+    // first, for [input]; checks that it round-trips.
     List<int> plan(Uint8List input) {
       expect(openzl.decode(openzl.encode(input)), input);
+      final chosen = choosePlan(input, OpenZLGraph.auto, 4);
       return [
-        for (final (id, _) in choosePlan(input, OpenZLGraph.auto, 4).nodes) id,
+        if (chosen.join case (final id, _)) id,
+        for (final (id, _) in chosen.nodes) id,
       ];
     }
 
@@ -425,33 +452,186 @@ void main() {
       ];
       expect(sizes[1], lessThan(sizes[0]));
     });
-    test('integers reshaped for Zstandard', () {
+    test('integers reshaped for Zstandard or split', () {
       final random = Random(5);
       var x = 20.0, y = 100.0;
-      const transposed = [
-        TransformId.zstd,
-        TransformId.fromStruct,
-        TransformId.transpose,
-      ];
       const deltas = [TransformId.zigzag, ...packed];
-      // Few distinct codes.
+      // Few distinct codes: each byte position in a stream of its own.
       final codes =
           words(2000, 4, (_) => const [0, 0, 1, 3, 404][random.nextInt(5)]);
-      expect(plan(codes), [...transposed, TransformId.toStruct]);
+      expect(plan(codes), [TransformId.transposeSplit4, TransformId.toStruct]);
       // A float32 walk in steps of 0.01.
       final floats = words(5000, 4, float: true, (_) {
         x += (random.nextDouble() - 0.5) * 0.1;
         return (x * 100).round() / 100;
       });
       expect(plan(floats), [TransformId.zstd, TransformId.fromNum, ...deltas]);
-      // A float64 walk.
+      // A float64 walk: the bytes of its deltas in a stream each.
       final doubles = words(
           2048,
           8,
           float: true,
           (_) => y *= 1 + (random.nextDouble() - 0.5) * 0.002);
+      expect(plan(doubles), [
+        TransformId.transposeSplit8,
+        TransformId.numToStruct,
+        ...deltas,
+      ]);
+    });
+    test('a split that wins the sample is checked on the whole block', () {
+      // Past the first 16 KiB, the codes still split.
+      final random = Random(12);
+      final codes =
+          words(5000, 4, (_) => const [0, 0, 1, 3, 404][random.nextInt(5)]);
+      expect(plan(codes), [TransformId.transposeSplit4, TransformId.toStruct]);
+      // At level 6, a float32 walk splits better on its first 16 KiB, but
+      // Zstandard does better on all 64 KB.
+      final walk = Random(5);
+      var x = 20.0;
+      final floats = words(16000, 4, float: true, (_) {
+        x += (walk.nextDouble() - 0.5) * 0.1;
+        return (x * 100).round() / 100;
+      });
+      final chosen = choosePlan(floats, OpenZLGraph.auto, 4, 6);
+      expect(chosen.join, isNull);
+      expect(chosen.nodes.first.$1, TransformId.zstd);
+      final codec = OpenZLCodec(level: 6);
+      expect(codec.decode(codec.encode(floats)), floats);
+    });
+    test('bytes of uneven frequencies are Huffman coded', () {
+      final random = Random(7);
+      // Mostly four values, sometimes any of 64: about 3.7 bits a byte.
+      final input = Uint8List.fromList([
+        for (var i = 0; i < 8192; i++)
+          random.nextInt(4) == 0 ? random.nextInt(64) : random.nextInt(4),
+      ]);
+      expect(plan(input), [TransformId.huffman]);
+      final chosen = choosePlan(input, OpenZLGraph.auto, 4);
+      // Bit-packed weights, then the codes.
+      expect([for (final p in chosen.inputs) p.nodes.length], [1, 0]);
+      expect(chosen.inputs.first.nodes.single.$1, TransformId.packInts);
+      expect(chosen.size, lessThan(8192 * 4 ~/ 8));
+      // Records of one byte: the transposition follows the Huffman codes.
+      final codec = OpenZLCodec(graph: OpenZLGraph.transpose, recordWidth: 1);
+      expect(codec.decode(codec.encode(input)), input);
+      final records = choosePlan(input, OpenZLGraph.transpose, 1);
+      expect(records.join?.$1, TransformId.huffman);
+      expect([
+        for (final (id, _) in records.nodes) id
+      ], [
+        TransformId.fromStruct,
+        TransformId.transpose,
+        TransformId.toStruct,
+      ]);
+    });
+    test('splits stay within the work limit of a frame', () {
+      // Each transform that writes is charged its bytes plus 4 KiB.
+      const zigzag = (TransformId.zigzag, <int>[]);
+      expect(Plan(Uint8List(9), [zigzag, (TransformId.toNum, [])]).work(100),
+          100 + 4096);
+      Plan deep(Uint8List column, int nodes) =>
+          Plan(column, List.filled(nodes, zigzag));
+      // 32 columns of 2 KiB, with one transform each, then the split: 33
+      // charges. With eight transforms a column, they would pass the limit.
+      final transposed = Uint8List(64 << 10);
+      final split = columnPlan(transposed, 32, deep, 1)!;
+      expect(split.work(transposed.length), 33 * 4096 + 2 * transposed.length);
+      expect(columnPlan(transposed, 32, deep, 8), isNull);
+      // A Huffman plan also pays for its table and weights.
+      final random = Random(10);
+      final skewed = Uint8List.fromList([
+        for (var i = 0; i < 8192; i++)
+          random.nextInt(4) == 0 ? random.nextInt(64) : random.nextInt(4),
+      ]);
+      final huffman = choosePlan(skewed, OpenZLGraph.auto, 1);
+      expect(huffman.join?.$1, TransformId.huffman);
+      // The bytes, a table of 2^12 entries at most, and 256 weights at most.
+      expect(huffman.work(8192), (8192 + 4096) + (4096 + 4096) + (256 + 4096));
+      // Small blocks of many columns decode within the limit.
+      for (final width in [16, 32]) {
+        var x = 0;
+        final records = words(512, 8, (_) => x += random.nextInt(201) - 100);
+        final codec =
+            OpenZLCodec(graph: OpenZLGraph.transpose, recordWidth: width);
+        expect(codec.decode(codec.encode(records)), records);
+      }
+    });
+    test('transpose splits records into a stream per byte', () {
+      final random = Random(8);
+      for (final width in [2, 3, 16]) {
+        // A counter, then fields of a few small values.
+        final records = Uint8List(width * 4000);
+        for (var i = 0; i < records.length; i++) {
+          records[i] = i % width == 0
+              ? i ~/ width
+              : const [0, 0, 1, 7][random.nextInt(4)];
+        }
+        final codec =
+            OpenZLCodec(graph: OpenZLGraph.transpose, recordWidth: width);
+        expect(codec.decode(codec.encode(records)), records);
+        final chosen = choosePlan(records, OpenZLGraph.transpose, width);
+        expect(
+          chosen.join?.$1,
+          width == 2 ? TransformId.transposeSplit2 : TransformId.transposeSplit,
+        );
+        expect(chosen.inputs, hasLength(width));
+      }
+    });
+  });
+
+  group('Huffman encoder', () {
+    // Huffman codes [src] with the lengths [huffmanLengths] gives, checks
+    // that they decode, and returns the lengths.
+    Uint8List roundTrip(Uint8List src) {
+      final counts = List<int>.filled(256, 0);
+      for (final b in src) {
+        counts[b]++;
+      }
+      final lengths = huffmanLengths(counts, 11);
+      var bits = 0, kraft = 0;
+      for (var s = 0; s < 256; s++) {
+        expect(lengths[s] == 0, counts[s] == 0);
+        if (lengths[s] != 0) {
+          bits += counts[s] * lengths[s];
+          kraft += 1 << (11 - lengths[s]);
+        }
+      }
+      // The code is complete.
+      expect(kraft, 1 << 11);
+      final weights = huffmanWeights(lengths);
+      final coded = encodeHuffman(src, weights, bits);
+      expect(coded, hasLength((bits + 8) >>> 3));
       expect(
-          plan(doubles), [...transposed, TransformId.numToStruct, ...deltas]);
+        decodeHuffman(HuffmanTable(weights), coded, src.length, false),
+        src,
+      );
+      return lengths;
+    }
+
+    test('two values take one bit each', () {
+      final lengths = roundTrip(Uint8List.fromList([5, 9, 9, 5, 9]));
+      expect(lengths[5], 1);
+      expect(lengths[9], 1);
+    });
+    test('equal counts of all bytes take eight bits each', () {
+      final src = Uint8List.fromList([for (var i = 0; i < 512; i++) i]);
+      expect(roundTrip(src), everyElement(8));
+    });
+    test('codes past the length limit are shortened', () {
+      // Fibonacci counts make a tree 19 levels deep.
+      final src = <int>[];
+      var a = 1, b = 1;
+      for (var s = 0; s < 20; s++) {
+        src.addAll(List.filled(a, 3 * s));
+        (a, b) = (b, a + b);
+      }
+      src.shuffle(Random(9));
+      final lengths = roundTrip(Uint8List.fromList(src));
+      expect(lengths.reduce(max), 11);
+      // More frequent values never take longer codes.
+      for (var s = 1; s < 20; s++) {
+        expect(lengths[3 * s], lessThanOrEqualTo(lengths[3 * s - 3]));
+      }
     });
   });
 }

@@ -35,10 +35,12 @@ and throws `FormatException` on a mismatch.
 ## A block
 
 Each block records its own graph: the transforms the encoder applied, with
-a few bytes of settings for each, and the stream that is left at the end.
-The decoder reads that list and undoes the transforms in reverse order.
-That is why `openzl.decode` needs no options: everything it needs is in the
-frame.
+a few bytes of settings for each, and the streams that are left at the
+end. Most graphs are a chain that leaves one stream; a split leaves one
+stream per part, such as each byte position of a record, and records the
+transform that joins them. The decoder reads that list and undoes the
+transforms in reverse order. That is why `openzl.decode` needs no options:
+everything it needs is in the frame.
 
 Because every block chooses on its own, a file whose first megabyte is
 numbers and whose second is text can use a numeric graph for one block and
@@ -60,17 +62,25 @@ one with its headers, and keeps the smallest:
    the differences are bit packed: ZigZag encoded, so small negative steps
    become small numbers too, or, when they all lie in a narrow range away
    from zero, as offsets from the smallest one.
-6. **Zstandard.** Tried last, on blocks of 256 bytes or more that the
+6. **Huffman.** For blocks of 4 KiB or more whose bytes are uneven in
+   frequency but repeat few strings: each byte value gets a code whose
+   length suits how often it occurs.
+7. **Zstandard.** Tried last, on blocks of 256 bytes or more that the
    candidates above shrink less than 16 times. For blocks of 4 KiB or more
    that look like 16, 32 or 64-bit integers, it also compresses them with
-   their bytes grouped by position, as differences, or both, and the first
-   16 KiB decide which. It is kept only when it is a sixteenth smaller than
-   the best so far, since it decodes more slowly.
+   their bytes grouped by position, as differences, or both.
+8. **Columns.** For the same integers, the bytes at each position of an
+   integer, or of the differences between integers, go to a stream of
+   their own, and each stream gets its own candidate from this list. The
+   high bytes of small numbers are often constant, and the low bytes suit
+   Huffman.
 
-The first 32 differences decide whether a numeric candidate is worth
-building at all, so the cost of trying stays low. If nothing beats the
-stored bytes, the block is stored, and a frame grows by only its header
-and checksums.
+The first 16 KiB of a block decide which shape of Zstandard or columns to
+build for the whole block. Huffman, Zstandard and columns decode more slowly, so each is
+kept only when it is a sixteenth smaller than the best so far. The first
+32 differences decide whether a numeric candidate is worth building at
+all, so the cost of trying stays low. If nothing beats the stored bytes,
+the block is stored, and a frame grows by only its header and checksums.
 
 ## The timestamps, step by step
 
@@ -89,8 +99,9 @@ header, transform settings and checksums.
 ## What openzl does not do
 
 openzl writes and reads a subset of the OpenZL format: one input per frame,
-a linear chain of transforms per block (the decoder also reads graphs that
-join streams, such as Field LZ's), and the standard transforms listed in the
+a chain of transforms per block or a split into byte positions (the decoder
+also reads other graphs that join streams, such as Field LZ's), and the
+standard transforms listed in the
 [README](../README.md#-compatibility-and-limits). Meta's C library can do
 more: other branching graphs, custom transforms, trained dictionaries, and
 several or typed inputs per frame. Frames that use those features raise `FormatException` here. [Interoperability](interoperability.md)

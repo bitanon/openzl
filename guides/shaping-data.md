@@ -55,14 +55,15 @@ into one array per field helps more. The 5,000 sensor records:
 | Layout                                           |  Bytes | Frame bytes |
 | ------------------------------------------------ | -----: | ----------: |
 | Records, `auto`                                  | 40,000 |      21,044 |
-| Records, `transpose` with `recordWidth: 8`       | 40,000 |       4,634 |
+| Records, `transpose` with `recordWidth: 8`       | 40,000 |       3,705 |
 | Records, `zstd`                                  | 40,000 |      21,044 |
-| Three columns, one `auto` frame each             | 40,000 | 47 + 1,913 + 1,288 = 3,248 |
+| Three columns, one `auto` frame each             | 40,000 | 47 + 1,551 + 1,091 = 2,689 |
 
-`transpose` groups the bytes by position but then compresses all of them
-in one graph. Separate frames let each column get its own: the times,
-10 seconds apart, become a constant step, and the temperatures and
-humidities become small differences.
+`transpose` groups the bytes by position and may store each position in a
+stream of its own, but it never reads a field as one number. Separate
+frames do: the times, 10 seconds apart, become a constant step, and the
+temperatures and humidities become small differences, whose low bytes
+`auto` Huffman codes.
 
 ```dart
 final frames = [

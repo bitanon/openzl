@@ -2,8 +2,9 @@
 
 LZ, Field LZ, Huffman, PIVCO Huffman, FSE, numeric transformer, partition,
 struct split, float, bit split and merge sorted decoding, and blocks that
-store several streams. Automatic selection adds Zstandard, 64-bit integers
-and range packing, and a `level` option sets Zstandard's effort.
+store several streams. Automatic selection adds Zstandard, Huffman, 64-bit
+integers, range packing and a stream per byte position, and a `level`
+option sets Zstandard's effort.
 
 - ✨ **New**
   - `OpenZLCodec` and `OpenZLEncoder` take a Zstandard `level`, from 1 to
@@ -55,10 +56,18 @@ and range packing, and a `level` option sets Zstandard's effort.
     a sixteenth smaller. On integers of 16 to 64 bits it also tries
     Zstandard after grouping bytes by position, after differences, or
     both. Frames of logs, JSON, CSV and source code shrink by 34% to 40%,
-    of 5,000 sensor
-    records with `transpose` from 9,517 bytes to 4,558, and 10,000 doubles
-    from 27,373 bytes to 10,449. Such blocks encode and decode more slowly,
-    at Zstandard's speed.
+    and of 10,000 doubles from 27,373 bytes to 10,449. Such blocks encode
+    and decode more slowly, at Zstandard's speed.
+  - The encoder writes blocks that store several streams. `transpose`
+    stores each byte position of the records in a stream of its own,
+    compressed on its own, when that is smaller, and `auto` does the same
+    with the bytes of integers, or of their differences, when it saves a
+    sixteenth. Each stream may be Huffman coded (standard transform 50), as
+    `auto` also codes whole blocks of 4 KiB or more of uneven bytes.
+    5,000 sensor records with `transpose` shrink from 9,517 bytes to 3,521,
+    and 1 MiB of 32-bit codes with `auto` from 328 KB to 120. These blocks
+    decode more slowly. `auto` takes up to twice as long to encode
+    integers, and `transpose` up to four times.
   - `OpenZLGraph.auto` reads blocks as 64-bit integers too, and bit packs
     differences that lie in a narrow range away from zero as offsets from
     the smallest one (standard transform 35).

@@ -12,22 +12,23 @@ order.
 | **Constant**            | A transform that stores one element and a count. A block of identical bytes becomes a few bytes.                                                    |
 | **Content checksum**    | XXH3 of a block's original bytes, checked after decoding.                                                                                           |
 | **Delta**               | A transform that stores the difference between each number and the one before it. Steady counters become small or equal differences.                |
-| **Entropy coding**      | Codes each symbol in fewer bits the more often it occurs, as Huffman and FSE do. openzl reads both from version 15 and writes neither.              |
+| **Entropy coding**      | Codes each symbol in fewer bits the more often it occurs, as Huffman and FSE do. openzl reads both from version 15 and writes Huffman.              |
 | **Format version**      | The number in every frame header that says how the rest is laid out. openzl writes 28 and reads 8 to 28.                                            |
 | **Frame**               | One complete compressed message: a header, the blocks and an end marker. `encode` writes one and `decode` reads one.                                |
 | **Generic compression** | Compression that looks for repeated byte strings, such as Zstandard, gzip and LZ4, without knowing what the bytes mean.                             |
-| **Graph**               | The transforms applied to a block, in order. The encoder writes linear chains; the decoder also reads graphs that join streams, such as Field LZ.   |
+| **Graph**               | The transforms applied to a block, in order. The encoder writes chains, splits and Huffman; the decoder also reads other graphs that join streams, such as Field LZ. |
 | **Header checksum**     | One byte of XXH3 over the frame header.                                                                                                             |
 | **Input limit**         | `maxInputSize`: the most bytes one conversion takes, as data to encode or a frame to decode. None by default.                                       |
 | **LZ4**                 | A fast generic compressor. `auto` tries it on every block larger than a few bytes.                                                                  |
 | **Numeric conversion**  | A transform that reads a byte stream as little-endian integers of 1, 2, 4 or 8 bytes, so later transforms work on numbers.                          |
 | **Output limit**        | `maxOutputSize`: the most bytes a frame may decode to, 256 MiB by default. Checked before anything is allocated.                                    |
-| **Plan**                | In the source, the encoder's description of one block: the stored stream and the transforms that restore it.                                        |
+| **Plan**                | In the source, the encoder's description of one block: the stored streams and the transforms that restore it.                                       |
 | **Private header**      | The few bytes a transform keeps for itself, such as the count of a constant or the first value of a delta.                                          |
 | **Record**              | A fixed-size group of bytes that repeats, such as a 3-byte RGB pixel or a struct. `recordWidth` sets its size for `transpose`.                      |
 | **Reference library**   | Meta's OpenZL C library at the revision pinned in the README, the source of every expected frame in the tests.                                      |
 | **Selector**            | A number that picks a graph in the C test helper, `tool/reference.c`. Not part of the format.                                                       |
 | **Serial input**        | A frame's input as one plain run of bytes. OpenZL can also take several or typed inputs; openzl reads and writes serial only.                       |
+| **Split**               | A block that stores several streams, such as one per byte position of a record, each compressed on its own, and a transform that joins them.       |
 | **Stored stream**       | The bytes a block keeps after its transforms run, written as they are.                                                                              |
 | **Stream**              | A sequence of bytes, numbers or records that flows from one transform to the next.                                                                  |
 | **Struct conversion**   | A transform that groups a stream into records of a fixed width.                                                                                     |

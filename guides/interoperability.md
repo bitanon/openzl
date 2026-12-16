@@ -15,7 +15,8 @@ versions, so the version is the thing to match.
 ## From Dart to C
 
 The encoder writes format version 28: one serial input, blocks of up to
-1 MiB, and only standard transforms in a linear chain. Every graph in
+1 MiB, and only standard transforms, in a chain or in a transpose split
+or Huffman that joins streams. Every graph in
 `OpenZLGraph` writes frames the C library decodes, with or without
 checksums. A C program reads them with `ZL_decompress` like any other
 frame.

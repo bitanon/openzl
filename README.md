@@ -275,11 +275,11 @@ OpenZL records the transforms of each block in the frame, so
 
 | `OpenZLGraph`    | What the encoder does                                                                                                                                     |
 | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `auto` (default) | Compares candidate sizes including metadata. Tries constants, byte packing, 8/16/32/64-bit delta pipelines, LZ4 and Zstandard. Falls back to stored bytes on expansion. |
+| `auto` (default) | Compares candidate sizes including metadata. Tries constants, byte packing, 8/16/32/64-bit delta pipelines, LZ4, Huffman, Zstandard and integers split into a stream per byte. Falls back to stored bytes on expansion. |
 | `store`          | Frames the original bytes without compression.                                                                                                            |
 | `bitpack`        | Uses only the bits needed for the largest byte in the block.                                                                                              |
 | `delta32`        | Treats each four bytes as a little-endian integer. Packs ZigZag-encoded differences.                                                                      |
-| `transpose`      | Groups corresponding bytes of fixed-width records, then applies automatic selection.                                                                      |
+| `transpose`      | Groups corresponding bytes of fixed-width records, then applies automatic selection to all groups, or to each group in a stream of its own.              |
 | `lz4`            | Uses the standard LZ4 block transform.                                                                                                                    |
 | `zstd`           | Uses OpenZL's Zstandard transform at `level`, 3 by default.                                                                                               |
 
@@ -296,15 +296,18 @@ Record widths range from 1 to 1,048,576 bytes and default to 4. Incomplete
 records or `delta32` words cause an `ArgumentError`. Automatic selection
 uses sampling to skip unlikely candidates. Explicit graphs can expand data.
 
-Automatic selection tries Zstandard on blocks of at least 256 bytes that
-the cheaper candidates shrink less than 16 times, and keeps it only when it
-saves a sixteenth, since it is slower. Integers also go to Zstandard
-transposed, as differences, or both; the first 16 KiB of the block decide
-which. On text, `auto` then writes what `OpenZLGraph.zstd` writes:
-Zstandard's output plus about 25 bytes of frame and checksums. Name `zstd`
-to skip the comparison. Meta's C library also compresses text to about
-Zstandard's size; OpenZL's gains come from structure, such as the numbers
-in the [Quickstart](#-quickstart).
+Automatic selection tries Huffman on blocks of at least 4 KiB and
+Zstandard on blocks of at least 256 bytes, when the cheaper candidates
+shrink them less than 16 times, and keeps either only when it saves a
+sixteenth, since both decode more slowly. Integers also go to Zstandard
+transposed, as differences, or both, or are split into a stream per byte
+position, of the integers or of their differences, each compressed on its
+own; the first 16 KiB of the block decide which. On text, `auto` then
+writes what `OpenZLGraph.zstd` writes: Zstandard's output plus about 25
+bytes of frame and checksums. Name `zstd` to skip the comparison. Meta's
+C library also compresses text to about Zstandard's size; OpenZL's gains
+come from structure, such as the numbers in the
+[Quickstart](#-quickstart).
 
 ## 📏 Compatibility and limits
 
@@ -335,7 +338,7 @@ in the [Quickstart](#-quickstart).
   transforms of a frame may count at most eight times its output size plus
   64 KiB.
   Meta's C library writes each byte at most three times and this encoder at
-  most four, in few large blocks, so the limit rejects only frames built to
+  most six, in few large blocks, so the limit rejects only frames built to
   waste decoding time, which the C library would decode.
 - `maxInputSize` limits the input of each conversion: the data to encode
   or the frame to decode. There is no limit by default.

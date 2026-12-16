@@ -23,8 +23,9 @@ description: "Add or extend an OpenZL transform, decoding path or compression gr
    multi-output transform needs the same. The C library hands a transform
    its inputs in reverse order of the streams: decode a C frame by hand to
    confirm which stream is which.
-   The writer currently emits one byte per node bitmap, enough for eight
-   nodes. Check the longest composed graph, including transpose plus auto.
+   The writer lays out any tree of `Plan`s up to the decoder's 64 nodes a
+   block. Check the longest composed graph, including a split whose
+   columns each run auto.
 3. Add the ID to `TransformId` in `lib/src/core/format.dart`, and the
    algorithm, both directions, in a file of `lib/src/algorithms/`. In
    `lib/src/decoding/`, add a `restore` function to `transforms.dart` that
@@ -38,12 +39,17 @@ description: "Add or extend an OpenZL transform, decoding path or compression gr
    boundaries. A transform that writes a new buffer is
    charged the bytes it writes plus 4 KiB against the frame's work limit,
    eight times the output plus 64 KiB: the C library's graphs write each
-   byte at most three times and this encoder's four. A plan that writes
-   more, or a transform with a higher fixed cost than a Zstandard call,
-   needs those constants revisited. Return an output that owns its buffer,
+   byte at most three times and this encoder's six. `Plan.work` bounds what
+   a plan charges, and a split is dropped when its block would pass the
+   limit; a new conversion belongs in its `_relabels`, and a new join, or
+   a table the frame sizes, needs its own case there. A transform
+   with a higher fixed cost than a Zstandard call needs those constants
+   revisited. Return an output that owns its buffer,
    or one at most twice its size: blocks keep their outputs until the end.
 4. For encoding, build a `Plan` (`lib/src/encoding/`) in **decoder order**.
-   A transform applied first during encoding goes last in the plan. In
+   A transform applied first during encoding goes last in the plan; one
+   that reads several streams is the `join` of a `Plan.join`, with the
+   plans of its inputs in the order its decoder takes them. In
    automatic mode (`_autoPlan` in `select.dart`; integer candidates in
    `numeric.dart`) compare the whole plan size including headers against
    the stored candidate. Account
