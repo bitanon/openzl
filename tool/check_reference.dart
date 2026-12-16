@@ -50,6 +50,7 @@ Future<void> main(List<String> args) async {
         final data = _pattern(k, size, random);
         final frame = OpenZLCodec(
           graph: graph,
+          level: const [3, 1, 9, 19, 22][k % 5],
           checksum: k.isEven,
         ).encode(data);
         final decoded = await reference(-1, 28, 0, _hex(frame));

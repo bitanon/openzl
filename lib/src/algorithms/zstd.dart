@@ -8,11 +8,12 @@ import 'package:archive/archive.dart' show ZstdDecoder, ZstdEncoder;
 import '../core/limits.dart';
 import '../core/reader.dart';
 
-/// Compresses [src] into the payload of OpenZL's Zstandard transform: the
-/// element width, one, then a Zstandard frame without its magic number.
-Uint8List compressZstd(Uint8List src) {
+/// Compresses [src] at Zstandard [level] into the payload of OpenZL's
+/// Zstandard transform: the element width, one, then a Zstandard frame
+/// without its magic number.
+Uint8List compressZstd(Uint8List src, int level) {
   // The width replaces the Zstandard magic number in OpenZL v9+.
-  final frame = ZstdEncoder(level: 3).encodeBytes(src);
+  final frame = ZstdEncoder(level: level).encodeBytes(src);
   frame[3] = 1;
   return Uint8List.sublistView(frame, 3);
 }

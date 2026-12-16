@@ -3,9 +3,14 @@
 LZ, Field LZ, Huffman, PIVCO Huffman, FSE, numeric transformer, partition,
 struct split, float, bit split and merge sorted decoding, and blocks that
 store several streams. Automatic selection adds Zstandard, 64-bit integers
-and range packing.
+and range packing, and a `level` option sets Zstandard's effort.
 
 - ✨ **New**
+  - `OpenZLCodec` and `OpenZLEncoder` take a Zstandard `level`, from 1 to
+    22, for `OpenZLGraph.zstd` and the Zstandard candidates of `auto` and
+    `transpose`. The default, 3, writes the same frames as before. At level
+    9, 1 MiB of logs takes 156 KB instead of 197 and encodes about four
+    times slower; decoding is as fast at every level.
   - The decoder reads Field LZ (standard transform 24) and the blocks Meta's
     C library writes for it, which store several streams and join them.
     Frames of Meta's default Field LZ graph, `ZL_GRAPH_FIELD_LZ`, decode.

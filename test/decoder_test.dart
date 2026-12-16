@@ -1493,6 +1493,14 @@ void main() {
           ),
         );
       }
+      for (final level in [0, 23]) {
+        expect(
+          () => OpenZLCodec(level: level).encode([1, 2]),
+          throwsWith<ArgumentError>(
+            'Invalid argument(s): Expected a level of 1 to 22',
+          ),
+        );
+      }
       final frame = fromHex('dca5b1d70001ffffffff0f');
       expect(
         () => openzl.decode(frame),

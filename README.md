@@ -197,6 +197,7 @@ the ones for their direction.
 const codec = OpenZLCodec(
   graph: OpenZLGraph.transpose, // see Supported graphs
   recordWidth: 3, // bytes per record, for transpose
+  level: 9, // Zstandard level, 1 to 22: smaller and slower when higher
   checksum: false, // omit the XXH3 checksums
   maxOutputSize: 8 << 20, // decode at most 8 MiB
   maxInputSize: 64 << 20, // take at most 64 MiB of data or frame
@@ -280,7 +281,7 @@ OpenZL records the transforms of each block in the frame, so
 | `delta32`        | Treats each four bytes as a little-endian integer. Packs ZigZag-encoded differences.                                                                      |
 | `transpose`      | Groups corresponding bytes of fixed-width records, then applies automatic selection.                                                                      |
 | `lz4`            | Uses the standard LZ4 block transform.                                                                                                                    |
-| `zstd`           | Uses OpenZL's Zstandard transform at level 3.                                                                                                             |
+| `zstd`           | Uses OpenZL's Zstandard transform at `level`, 3 by default.                                                                                               |
 
 For example, to compress a list of interleaved RGB samples, set the record
 width to three. Each block will group red, green and blue bytes separately.

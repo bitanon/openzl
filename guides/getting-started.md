@@ -64,10 +64,16 @@ frames come out about as small as Zstandard's own. See
 ```dart
 const codec = OpenZLCodec(
   graph: OpenZLGraph.auto, // how to compress each block
+  level: 3, // Zstandard level, 1 to 22
   checksum: true, // write XXH3 checksums into the frame
   maxOutputSize: 256 << 20, // decode at most 256 MiB
 );
 ```
+
+A higher `level` makes Zstandard, where the graph uses it, search harder
+for repeats: frames get smaller, encoding slower, and decoding stays as
+fast. [Performance and platforms](performance-and-platforms.md#compression-level)
+shows what each level costs.
 
 Checksums cost one byte for the frame header and eight for each block of
 up to 1 MiB: `abc` takes 23 bytes with them and 14 without. Keep them on unless every
@@ -78,7 +84,8 @@ byte counts and something else checks the data.
 openzl throws two kinds of errors:
 
 - **`ArgumentError`** for a mistake in your call: a value that is not a
-  byte, an input the chosen graph cannot take, or a negative limit.
+  byte, an input the chosen graph cannot take, a level outside 1 to 22,
+  or a negative limit.
 - **`FormatException`** for a frame that is corrupt, truncated, too large
   for the limits, or written with OpenZL features this package does not
   read.

@@ -22,12 +22,19 @@ final class OpenZLEncoder extends ByteConverter {
     this.graph = OpenZLGraph.auto,
     this.checksum = true,
     this.recordWidth = 4,
+    this.level = 3,
     this.maxInputSize,
   }) : super(_checkLength);
 
   /// Bytes per record for [OpenZLGraph.transpose], from 1 to 1 MiB.
   /// The input must contain a whole number of records.
   final int recordWidth;
+
+  /// The Zstandard compression level, from 1 to 22, for
+  /// [OpenZLGraph.zstd] and the Zstandard candidates of [OpenZLGraph.auto]
+  /// and [OpenZLGraph.transpose]. Higher levels write smaller frames,
+  /// encode more slowly and decode at about the same speed. Defaults to 3.
+  final int level;
 
   /// Compression strategy, evaluated independently for each 1 MiB block.
   final OpenZLGraph graph;
@@ -64,13 +71,16 @@ final class OpenZLEncoder extends ByteConverter {
   }
 
   Uint8List _encodeBlock(Uint8List block, [List<int> header = const []]) {
-    final plan = choosePlan(block, graph, recordWidth);
+    final plan = choosePlan(block, graph, recordWidth, level);
     return writeBlock(block, plan, checksum: checksum, frameHeader: header);
   }
 
   // The length of each block, after checking that the graph takes [length]
   // input bytes.
   int _blockLength(int length) {
+    if (level < 1 || level > 22) {
+      throw ArgumentError('Expected a level of 1 to 22');
+    }
     if (graph == OpenZLGraph.delta32 && length % 4 != 0) {
       throw ArgumentError('delta32 requires a multiple of four bytes');
     }

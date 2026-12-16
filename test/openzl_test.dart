@@ -396,6 +396,35 @@ void main() {
       expect(plan(Uint8List.fromList(text.toString().codeUnits)),
           [TransformId.zstd]);
     });
+    test('higher levels write smaller Zstandard frames', () {
+      final random = Random(6);
+      final text = StringBuffer();
+      while (text.length < 40000) {
+        text.write('${random.nextInt(5000)} item${random.nextInt(300)}\n');
+      }
+      final input = Uint8List.fromList(text.toString().codeUnits);
+      for (final graph in [OpenZLGraph.auto, OpenZLGraph.zstd]) {
+        final sizes = <int>[];
+        for (final level in [1, 3, 19]) {
+          final codec = OpenZLCodec(graph: graph, level: level);
+          final frame = codec.encode(input);
+          expect(codec.decode(frame), input);
+          sizes.add(frame.length);
+        }
+        expect(OpenZLCodec(graph: graph).encode(input).length, sizes[1]);
+        expect(sizes[2], lessThan(sizes[1]));
+      }
+      // transpose passes the level to the auto plan of its columns.
+      final records = Uint8List(40000);
+      records.setRange(0, records.length, input);
+      final sizes = [
+        for (final level in [3, 19])
+          OpenZLCodec(graph: OpenZLGraph.transpose, level: level)
+              .encode(records)
+              .length,
+      ];
+      expect(sizes[1], lessThan(sizes[0]));
+    });
     test('integers reshaped for Zstandard', () {
       final random = Random(5);
       var x = 20.0, y = 100.0;

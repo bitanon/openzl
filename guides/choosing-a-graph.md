@@ -28,7 +28,7 @@ encoder to skip the comparison.
 | `delta32`   | Reads 32-bit little-endian integers and bit packs the ZigZag-encoded differences. Takes a multiple of 4 bytes.            |
 | `transpose` | Groups the first byte of every record, then the second, and so on, then runs `auto` on the result.                         |
 | `lz4`       | Compresses each block with LZ4.                                                                                            |
-| `zstd`      | Compresses each block with Zstandard at level 3.                                                                           |
+| `zstd`      | Compresses each block with Zstandard at `level`, 3 by default.                                                             |
 
 [How OpenZL works](how-openzl-works.md#what-the-default-graph-tries)
 describes the steps of `auto` in more detail.

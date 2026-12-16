@@ -24,19 +24,22 @@ void graphsApi() {
       final codec = OpenZLCodec(
         graph: graph,
         recordWidth: 3,
+        level: 9,
         checksum: checksum,
       );
       final encoder = OpenZLEncoder(
         graph: codec.graph,
         recordWidth: codec.recordWidth,
+        level: codec.level,
         checksum: codec.checksum,
       );
       final frame = run('$label: encode', () => codec.encode(pixels));
       if (frame == null) continue;
       check(
         '$label: encoder fields',
-        '${encoder.graph} ${encoder.recordWidth} ${encoder.checksum}',
-        '$graph 3 $checksum',
+        '${encoder.graph} ${encoder.recordWidth} ${encoder.level} '
+            '${encoder.checksum}',
+        '$graph 3 9 $checksum',
       );
       check(
         '$label: encoder agrees',

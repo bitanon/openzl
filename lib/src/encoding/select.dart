@@ -16,25 +16,27 @@ import 'numeric.dart';
 import 'plan.dart';
 
 /// Chooses how to store [src], one block, with [graph]. [width] is the
-/// record width for [OpenZLGraph.transpose].
-Plan choosePlan(Uint8List src, OpenZLGraph graph, int width) {
+/// record width for [OpenZLGraph.transpose] and [level] the Zstandard
+/// level.
+Plan choosePlan(Uint8List src, OpenZLGraph graph, int width, [int level = 3]) {
   if (src.isEmpty) {
     return Plan(src);
   }
   return switch (graph) {
-    OpenZLGraph.auto => _autoPlan(src, 8),
+    OpenZLGraph.auto => _autoPlan(src, 8, level),
     OpenZLGraph.store => Plan(src),
     OpenZLGraph.bitpack => _bitpackPlan(src, scanBytes(src).$1),
     OpenZLGraph.delta32 => deltaPlan(src, 4)!,
-    OpenZLGraph.transpose => _recordPlan(src, width),
+    OpenZLGraph.transpose => _recordPlan(src, width, level),
     OpenZLGraph.lz4 => _lz4Plan(src),
-    OpenZLGraph.zstd => Plan(compressZstd(src), [(TransformId.zstd, const [])]),
+    OpenZLGraph.zstd =>
+      Plan(compressZstd(src, level), [(TransformId.zstd, const [])]),
   };
 }
 
 // Compares candidate sizes, headers included, and keeps the smallest, of
-// at most [maxNodes] nodes.
-Plan _autoPlan(Uint8List src, int maxNodes) {
+// at most [maxNodes] nodes. Zstandard compresses at [level].
+Plan _autoPlan(Uint8List src, int maxNodes, int level) {
   final n = src.length;
   final stored = Plan(src);
   if (n <= 8) {
@@ -80,7 +82,7 @@ Plan _autoPlan(Uint8List src, int maxNodes) {
   // Zstandard, unless the cheaper plans already compress 16 times or to
   // fewer bytes than its setup time is worth.
   if (n >= zstdMinimum && best.size * 16 > n && best.size >= 128) {
-    best = zstdPlan(src, best.size, maxNodes) ?? best;
+    best = zstdPlan(src, best.size, maxNodes, level) ?? best;
   }
   return best;
 }
@@ -93,8 +95,8 @@ Plan _bitpackPlan(Uint8List src, int bits) => Plan(pack(src, bits), [
 // Groups the records of [width] bytes in [src] by byte position, then
 // stores the result with [_autoPlan], in the 5 nodes the 8 of a block
 // leave.
-Plan _recordPlan(Uint8List src, int width) {
-  final next = _autoPlan(transposeBytes(src, width), 5);
+Plan _recordPlan(Uint8List src, int width, int level) {
+  final next = _autoPlan(transposeBytes(src, width), 5, level);
   return Plan(next.data, [
     ...next.nodes,
     (TransformId.fromStruct, varint(src.length ~/ width)),

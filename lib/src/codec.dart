@@ -21,11 +21,12 @@ const openzl = OpenZLCodec();
 ///
 /// {@category Codec and streams}
 final class OpenZLCodec extends Codec<List<int>, List<int>> {
-  /// Builds a codec. [graph], [recordWidth] and [checksum] apply to
-  /// encoding, [maxOutputSize] to decoding and [maxInputSize] to both.
+  /// Builds a codec. [graph], [recordWidth], [level] and [checksum] apply
+  /// to encoding, [maxOutputSize] to decoding and [maxInputSize] to both.
   const OpenZLCodec({
     this.graph = OpenZLGraph.auto,
     this.recordWidth = 4,
+    this.level = 3,
     this.checksum = true,
     this.maxOutputSize = 256 << 20,
     this.maxInputSize,
@@ -36,6 +37,10 @@ final class OpenZLCodec extends Codec<List<int>, List<int>> {
 
   /// Bytes per record for [OpenZLGraph.transpose]. Defaults to four.
   final int recordWidth;
+
+  /// The Zstandard compression level, from 1 to 22. Defaults to 3. See
+  /// [OpenZLEncoder.level].
+  final int level;
 
   /// Write XXH3 checksums for the header, compressed blocks and content.
   final bool checksum;
@@ -53,6 +58,7 @@ final class OpenZLCodec extends Codec<List<int>, List<int>> {
         graph: graph,
         checksum: checksum,
         recordWidth: recordWidth,
+        level: level,
         maxInputSize: maxInputSize,
       );
 

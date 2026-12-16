@@ -33,10 +33,32 @@ So:
 
 - Keep `auto` when the data varies or you are not sure of its shape.
 - Name the graph when you know which one wins: `lz4` for text that must
-  encode fast, `zstd` for text that must be small, `transpose` for records.
+  encode fast, `zstd` with a higher `level` for text that must be small,
+  `transpose` for records.
   [Choosing a graph](choosing-a-graph.md) shows how to measure each.
 - `zstd` is slow on data that is not text: 255 MiB/s encoding counters,
   against 1,339 for `auto`.
+
+## Compression level
+
+`level` sets how hard Zstandard searches for repeats, from 1 to 22, and
+defaults to 3. It changes only the blocks where Zstandard runs: every
+block of `zstd`, and the blocks of `auto` and `transpose` where Zstandard
+wins. Decoding is as fast at every level. With `auto`, in KB per 1 MiB:
+
+| 1 MiB of                     | Level 3 |     Level 6 |     Level 9 |  Level 19 |
+| ---------------------------- | ------: | ----------: | ----------: | --------: |
+| Logs                         |     197 |         170 |         156 |       140 |
+| JSON                         |     158 |         133 |         122 |       107 |
+| Source code                  |     208 |         182 |         177 |       157 |
+| float32 readings             |     212 |         200 |         204 |       165 |
+| Encode time, against level 3 |      1× | 2.5 to 3.5× | 3.5 to 4.5× | 35 to 70× |
+
+Integers that `auto` stores as bit-packed differences, such as counters,
+come out the same at every level, but still take up to three times longer
+to encode at level 19, since `auto` tries Zstandard on a sample first.
+Raise the level for data you write once and read often; keep the default
+when encoding speed matters.
 
 ## Small inputs
 

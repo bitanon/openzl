@@ -34,12 +34,13 @@ enum _Chain {
 
 /// The smallest plan that ends in Zstandard for [src], if it is a
 /// sixteenth smaller than [best] bytes: Zstandard decodes slower than the
-/// plans it replaces. Plans take at most [maxNodes] nodes.
+/// plans it replaces. Plans take at most [maxNodes] nodes and compress at
+/// Zstandard [level].
 ///
 /// Integers of the width that [numericWidth] finds are also tried
 /// transposed, as ZigZag deltas, or both. A block larger than the sample
 /// is compressed in full with the chain that does best on its start.
-Plan? zstdPlan(Uint8List src, int best, int maxNodes) {
+Plan? zstdPlan(Uint8List src, int best, int maxNodes, int level) {
   final width = src.length >= _numericMinimum ? numericWidth(src) : 0;
   // Bytes that neither LZ4 nor bit packing shrank look random: Zstandard
   // would find nothing either.
@@ -54,10 +55,10 @@ Plan? zstdPlan(Uint8List src, int best, int maxNodes) {
   final target = best - best ~/ 16;
   final whole = src.length <= _sampleSize;
   final sample = whole ? src : Uint8List.sublistView(src, 0, _sampleSize);
-  var top = _plan(sample, _Chain.bytes, width);
+  var top = _plan(sample, _Chain.bytes, width, level);
   var chain = _Chain.bytes;
   for (final next in chains.skip(1)) {
-    final plan = _plan(sample, next, width);
+    final plan = _plan(sample, next, width, level);
     if (plan.size < top.size) {
       top = plan;
       chain = next;
@@ -68,7 +69,7 @@ Plan? zstdPlan(Uint8List src, int best, int maxNodes) {
     if (top.size * src.length >= target * sample.length) {
       return null;
     }
-    top = _plan(src, chain, width);
+    top = _plan(src, chain, width, level);
   }
   return top.size < target ? top : null;
 }
@@ -96,21 +97,22 @@ int _spanBits(Uint8List src, int width) {
   return (hi - lo).bitLength;
 }
 
-// Compresses [src], reshaped by [chain] for integers of [width] bytes.
-Plan _plan(Uint8List src, _Chain chain, int width) {
+// Compresses [src] at [level], reshaped by [chain] for integers of [width]
+// bytes.
+Plan _plan(Uint8List src, _Chain chain, int width, int level) {
   const zstd = (TransformId.zstd, <int>[]);
   switch (chain) {
     case _Chain.bytes:
-      return Plan(compressZstd(src), const [zstd]);
+      return Plan(compressZstd(src, level), const [zstd]);
     case _Chain.transposed:
-      return Plan(compressZstd(transposeBytes(src, width)), [
+      return Plan(compressZstd(transposeBytes(src, width), level), [
         zstd,
         (TransformId.fromStruct, varint(src.length ~/ width)),
         (TransformId.transpose, const []),
         (TransformId.toStruct, const []),
       ]);
     case _Chain.deltas:
-      return Plan(compressZstd(_deltas(src, width)), [
+      return Plan(compressZstd(_deltas(src, width), level), [
         zstd,
         (TransformId.fromNum, [width.bitLength - 1]),
         (TransformId.zigzag, const []),
@@ -118,7 +120,8 @@ Plan _plan(Uint8List src, _Chain chain, int width) {
         (TransformId.toNum, const []),
       ]);
     case _Chain.transposedDeltas:
-      return Plan(compressZstd(transposeBytes(_deltas(src, width), width)), [
+      final deltas = transposeBytes(_deltas(src, width), width);
+      return Plan(compressZstd(deltas, level), [
         zstd,
         (TransformId.fromStruct, varint(src.length ~/ width - 1)),
         (TransformId.transpose, const []),

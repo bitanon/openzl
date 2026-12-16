@@ -37,6 +37,6 @@ order.
 | **Work limit**          | The decoder's cap on transform work: eight times the output plus 64 KiB, each transform charged its bytes plus 4 KiB.                               |
 | **XXH3**                | The fast non-cryptographic hash behind every checksum. It detects corruption, not tampering.                                                        |
 | **ZigZag**              | A transform that maps signed numbers to unsigned ones, 0, -1, 1, -2 to 0, 1, 2, 3, so small negative differences pack into few bits.                |
-| **Zstandard**           | A generic compressor, slower than LZ4 and usually smaller. `OpenZLGraph.zstd` uses it at level 3; `auto` tries it last.                             |
+| **Zstandard**           | A generic compressor, slower than LZ4 and usually smaller. `level` sets its effort, 3 by default; `auto` tries it last.                             |
 
 [All guides](README.md)
