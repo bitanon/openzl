@@ -73,18 +73,21 @@ builds the stored plan, a constant, LZ4, bit packing and the numeric plans
 of `numeric.dart`, and keeps the smallest. Each candidate gets a budget,
 the size of the best one so far, and gives up early when it cannot beat
 it. Then, when the best plan still shrinks the block less than 16 times,
-`entropyPlan` in `entropy.dart` and `reshapePlan` in `backend.dart` try
-Huffman or FSE, whichever is smaller once FSE's slower encoding is paid
-for, then the Zstandard chains and the splits of integers into one stream
-per byte position, each column planned by `_autoPlan` again. The chains
-and splits are ranked on a 16 KiB sample, a split winning only by a
-sixteenth, and each is kept only if it saves a sixteenth. Last,
-`tokenPlan` in `tokens.dart` tokenizes a whole block of integers that
-repeat few values, if that too saves a sixteenth: `tokenBits` judges each
-width on the first 8 KiB, by the entropy of the indices or of their
-steps, and `tokenizeInts` hashes the block, sorts the distinct values and
-writes the indices. Its alphabet and indices are planned by `_autoPlan`
-again, the alphabet in at most eight nodes. The coders live
+`entropyPlan` in `entropy.dart` tries Huffman or FSE, whichever is
+smaller once FSE's slower encoding is paid for. `tokenPlan` in
+`tokens.dart` tokenizes a whole block of integers that repeat few values:
+`tokenBits` judges each width on the first 8 KiB, by the entropy of the
+indices or of their steps, and `tokenizeInts` hashes the block, sorts the
+distinct values and writes the indices. Its alphabet and indices are
+planned by `_autoPlan` again, the alphabet in at most eight nodes. Last,
+`reshapePlan` in `backend.dart` tries the Zstandard chains and the splits
+of integers into one stream per byte position, each column planned by
+`_autoPlan` again. The chains and splits are ranked on a 16 KiB sample, a
+split winning only by a sixteenth, and each is kept only if it saves a
+sixteenth; tokens are kept only if they save a sixteenth over the result.
+Planned first, tokens also bound the sample: a chain that does not
+promise less than 16/15 of their size is not run on the whole block,
+which spares the costliest step when tokens win. The coders live
 in `algorithms/huffman.dart` and `algorithms/fse.dart`, beside their
 decoders. `Plan.work` bounds what a plan costs the decoder's
 `WorkBudget`, and a split that would pass it is dropped. The 64-bit

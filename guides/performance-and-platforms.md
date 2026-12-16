@@ -30,7 +30,7 @@ the time of a `zstd` encode on top of the other candidates: on a 1 KiB
 log, five to ten times longer than LZ4, for a frame 12 to 35% smaller.
 Integers that repeat few values also get tokenized, which plans their
 values and their indices as two more blocks: 1 MiB of float32 readings in
-steps of 0.01 encodes 2.5 times slower, for a frame 47% smaller.
+steps of 0.01 takes twice as long to encode, for a frame 47% smaller.
 
 So:
 
@@ -57,12 +57,12 @@ wins. Decoding is as fast at every level. With `auto`, in KiB per 1 MiB:
 | Text encode time, against level 3 |      1× | 2.5 to 3.5× | 3.5 to 4.5× | 35 to 70× |
 
 Tokenized integers, such as float32 readings in steps of 0.01, take 112
-to 113 KiB at every level, and 1.7, 2.4 and 16 times as long to encode at
-levels 6, 9 and 19. Integers that `auto` stores as bit-packed differences,
-such as counters, come out the same at every level, but still take up to
-three times longer to encode at level 19, since `auto` tries Zstandard on
-a sample first. Raise the level for data you write once and read often;
-keep the default when encoding speed matters.
+to 113 KiB at every level, and 1.3, 1.6 and 5.4 times as long to encode
+at levels 6, 9 and 19. Integers that `auto` stores as bit-packed
+differences, such as counters, come out the same at every level, but
+still take up to three times longer to encode at level 19, since `auto`
+tries Zstandard on a sample first. Raise the level for data you write
+once and read often; keep the default when encoding speed matters.
 
 ## Small inputs
 

@@ -505,8 +505,13 @@ void main() {
       });
       Plan columns(Uint8List data, int nodes) => autoColumnPlan(data, nodes, 3);
       final head = Uint8List.sublistView(floats, 0, 16384);
-      expect(reshapePlan(head, head.length, 64, 3, columns)?.join?.$1,
-          TransformId.transposeSplit4);
+      final split = reshapePlan(head, head.length, 64, 3, columns)!;
+      expect(split.join?.$1, TransformId.transposeSplit4);
+      // A bound below a sixteenth less keeps only smaller plans.
+      Plan? bounded(int below) =>
+          reshapePlan(head, head.length, 64, 3, columns, below: below);
+      expect(bounded(split.size + 1)?.size, split.size);
+      expect(bounded(split.size), isNull);
       final chosen = reshapePlan(floats, floats.length, 64, 3, columns)!;
       expect(chosen.join, isNull);
       expect(chosen.nodes.first.$1, TransformId.zstd);

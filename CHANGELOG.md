@@ -77,8 +77,8 @@ a `level` option sets Zstandard's effort.
     through the values into small steps through the indices. 1 MiB of
     32-bit codes takes 91 KiB instead of 104 with a stream per byte (320
     in 0.3.0), and 1 MiB of float32 readings in steps of 0.01 takes 113
-    KiB instead of 212 (544 in 0.3.0). Tokenizing makes such blocks up to
-    2.5 times slower to encode.
+    KiB instead of 212 (544 in 0.3.0). Such blocks take up to twice as
+    long to encode as the plans they replace.
   - `OpenZLGraph.auto` reads blocks as 64-bit integers too, and bit packs
     differences that lie in a narrow range away from zero as offsets from
     the smallest one (standard transform 35).

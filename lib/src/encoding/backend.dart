@@ -1,6 +1,7 @@
 // Copyright (c) 2026, Sudipto Chandra
 // All rights reserved. Check LICENSE file for details.
 
+import 'dart:math' show min;
 import 'dart:typed_data';
 
 import '../algorithms/delta.dart';
@@ -44,8 +45,9 @@ enum _Chain {
 
 /// The smallest plan for [src] that reshapes it for Zstandard, or splits
 /// its integers into columns, if it is a sixteenth smaller than [best]
-/// bytes: these plans decode slower than the ones they replace. Plans take
-/// at most [maxNodes] nodes and compress at Zstandard [level].
+/// bytes, and smaller than [below] if given: these plans decode slower
+/// than the ones they replace. Plans take at most [maxNodes] nodes and
+/// compress at Zstandard [level].
 ///
 /// With [integers], integers of the width that [numericWidth] finds are
 /// also tried transposed, as ZigZag deltas, or both, and as columns of
@@ -61,6 +63,7 @@ Plan? reshapePlan(
   int level,
   ColumnPlanner columns, {
   bool integers = true,
+  int? below,
 }) {
   final width =
       integers && src.length >= _numericMinimum ? numericWidth(src) : 0;
@@ -74,7 +77,7 @@ Plan? reshapePlan(
       if (width != 0 || chain == _Chain.bytes)
         if (_columnNodes(chain, width, maxNodes) > 0) chain,
   ];
-  final target = best - best ~/ 16;
+  final target = min(best - best ~/ 16, below ?? best);
   final whole = src.length <= _sampleSize;
   final sample = whole ? src : Uint8List.sublistView(src, 0, _sampleSize);
   Plan? plan(Uint8List data, _Chain chain) => _plan(

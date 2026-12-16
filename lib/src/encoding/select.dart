@@ -108,34 +108,41 @@ Plan _autoPlan(
       entropyMayWin(src, target)) {
     best = entropyPlan(src, byteCounts(src), target) ?? best;
   }
-  // Zstandard, unless the cheaper plans already compress 16 times or to
-  // fewer bytes than its setup time is worth.
-  if (n >= zstdMinimum && best.size * 16 > n && best.size >= 128) {
-    best = reshapePlan(
-          src,
-          best.size,
-          maxNodes,
-          level,
-          (data, nodes) => autoColumnPlan(data, nodes, level),
-          integers: !column,
-        ) ??
-        best;
-  }
   // Integers that repeat few values: those values and an index into them
   // for each integer. Only a whole block, which has every node free, is
-  // tokenized. It adds a pass and a stream to decode, so it must also save
-  // a sixteenth.
+  // tokenized. It adds a pass and a stream to decode, so it must save a
+  // sixteenth over every other plan, Zstandard's below included.
+  Plan? tokens;
   if (maxNodes == _maxNodes && n >= tokenizeMinimum && best.size * 16 > n) {
-    best = tokenPlan(
-          src,
-          best.size - (best.size >>> 4),
-          maxNodes,
-          (data, nodes, column) =>
-              _autoPlan(data, nodes, level, column: column),
-        ) ??
-        best;
+    tokens = tokenPlan(
+      src,
+      best.size - (best.size >>> 4),
+      maxNodes,
+      (data, nodes, column) => _autoPlan(data, nodes, level, column: column),
+    );
   }
-  return best;
+  // Zstandard, unless the cheaper plans already compress 16 times or to
+  // fewer bytes than its setup time is worth. Beside tokens it wins only if
+  // they do not save a sixteenth over it, so only a plan of at most 16/15
+  // of their size counts: a tighter bound, which its sample must promise
+  // before the whole block is compressed.
+  if (n >= zstdMinimum && best.size * 16 > n && best.size >= 128) {
+    final reshaped = reshapePlan(
+      src,
+      best.size,
+      maxNodes,
+      level,
+      (data, nodes) => autoColumnPlan(data, nodes, level),
+      integers: !column,
+      below: tokens == null ? null : tokens.size + tokens.size ~/ 15 + 1,
+    );
+    if (reshaped != null &&
+        (tokens == null ||
+            tokens.size >= reshaped.size - (reshaped.size >>> 4))) {
+      return reshaped;
+    }
+  }
+  return tokens ?? best;
 }
 
 // Packs the bytes of [src] in as few bits as the largest needs.

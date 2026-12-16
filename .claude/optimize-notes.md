@@ -20,6 +20,16 @@ where the two disagree.
 - **Selection shortcuts:** try a proposed shortcut on data that looks
   compressible in the first 32 samples and changes later. Keep the stored
   fallback competitive.
+- **Candidate order:** Zstandard on a whole block costs more than any
+  other candidate, so plan cheaper ones first and pass their size down as
+  a bound its sample must promise (`reshapePlan`'s `below`). Tokens
+  planned before Zstandard took 1 MiB of 32-bit codes from 24.8 to 13.2 ms
+  and of float32 readings from 32.2 to 25.3 ms, with the same frames.
+- **Whole-block checks stay:** a split that wins the 16 KiB sample can end
+  20% larger on the whole block, and Zstandard 13% smaller than its sample
+  promised, so `reshapePlan` compresses the whole block with both.
+- **Tried and lost in `tokenizeInts`:** values stored beside their ids in
+  the hash table, and sorting packed value-and-id keys: both within noise.
 - **LZ4:** check both overlapping matches and long literal runs.
 - **Checksums:** keep the 32-bit extraction path of `hash32` on
   JavaScript.

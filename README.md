@@ -304,11 +304,11 @@ bit on frequent bytes, replaces Huffman when it saves a thirty-second.
 Integers also go to Zstandard transposed, as differences, or both, or are
 split into a stream per byte position, of the integers or of their
 differences, each compressed on its own; the first 16 KiB of the block
-decide which, and a split must win there by a sixteenth. Last, blocks of at
-least 4 KiB of 16, 32 or 64-bit integers that repeat few values are
+decide which, and a split must win there by a sixteenth. Blocks of at
+least 4 KiB of 16, 32 or 64-bit integers that repeat few values are also
 tokenized: their distinct values, sorted, and an index into them for each
 integer, each stream compressed on its own, kept when that saves a
-sixteenth. The first 8 KiB decide the width. On text, `auto` then
+sixteenth over every other candidate. The first 8 KiB decide the width. On text, `auto` then
 writes what `OpenZLGraph.zstd` writes: Zstandard's output plus about 25
 bytes of frame and checksums. Name `zstd` to skip the comparison. Meta's
 C library also compresses text to about Zstandard's size; OpenZL's gains
