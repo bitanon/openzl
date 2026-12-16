@@ -127,7 +127,8 @@ Each shared skill reads this repository's notes in
   and update the guide when it changes what the guide says.
 - `screenshots/`: the images pub.dev shows (`screenshots:` in
   `pubspec.yaml`), captured from real output with a transparent page, for
-  light and dark themes: `showcase.png`, the output of
+  light and dark themes, and cropped at the frame's edge, with no margin
+  or shadow outside it: `showcase.png`, the output of
   `example/showcase_example.dart` that the README shows too, and
   `benchmark.png`, BENCHMARK.md's "Codec throughput" section as GitHub
   shows it. Capture them again when that output or BENCHMARK.md changes.

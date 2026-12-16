@@ -332,9 +332,10 @@ come from structure, such as the numbers in the
 - Writes version 28 frames with one serial input and blocks up to 1 MiB.
   The encoder uses 32-bit size fields and accepts at most 4,294,967,294
   input bytes, subject to platform memory limits.
-- Reads versions 8–28 for known-size, single-serial-input frames with at
-  most 64 standard transforms per block: a chain over one stored stream,
-  or graphs that join streams. Supported transforms include those above,
+- Reads versions 8–28 for known-size, single-serial-input frames with as
+  many standard transforms per block as the C library takes (19,999 from
+  version 20): a chain over one stored stream, or graphs that join
+  streams. Supported transforms include those above,
   constants, numeric and struct conversions in either byte order, ZigZag
   and delta up to 64 bits, range packing, division by a common divisor,
   sparse numbers, sentinel values, float deconstruction, merged sorted
@@ -404,7 +405,9 @@ pass.
   reference frame with the C library and has it decode 1224 frames from
   this encoder: every graph, at eight sizes from empty to just over 1 MiB,
   with 19 data patterns, records of three widths split into a stream per
-  byte, and records of five layouts split into a stream per field.
+  byte, and records of five layouts split into a stream per field. The
+  decoder reads the C library's Huffman, FSE and PIVCO Huffman frames of
+  1 MiB, which hold more than 64 transforms a block.
 - **Corruption is rejected.** Every truncation and every single-bit flip of
   the checksummed reference frames raises `FormatException`, and the
   rejection tests match each error message in full.
@@ -517,7 +520,9 @@ cc -I"$REF/include" -I"$REF/src" tool/reference.c "$REF/libopenzl.a" \
 dart run tool/check_reference.dart build/reference
 ```
 
-It prints `Verified 108 C fixtures and 1224 Dart frames.` The three
+It prints
+`Verified 108 C fixtures, 3 C frames of 1 MiB and 1224 Dart frames.` The
+three
 arguments to the C program select a graph, frame version and checksum
 flags, and it reads and writes hex. For example,
 `echo 616263 | build/reference 0 28 3` writes the stored frame for `abc`

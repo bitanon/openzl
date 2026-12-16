@@ -26,7 +26,8 @@ frame.
 The decoder reads versions 8 to 28, when the frame has:
 
 - a known content size and one serial input;
-- at most 64 transforms per block, each restoring one stream, or two for
+- as many transforms per block as the C library takes, 9,999 before
+  version 20 and 19,999 from it, each restoring one stream, or two for
   muxed lengths: a chain over one stored stream, or graphs that join
   streams, each stored or restored by the transforms below;
 - only these standard transforms: constant, bit packing, delta and ZigZag
@@ -95,7 +96,8 @@ own output:
   regenerates every fixture and has the C library decode 1224 frames from
   this encoder: every graph, eight sizes from empty to just over 1 MiB, 19
   data patterns, records of three widths split into a stream per byte, and
-  records of five layouts split into a stream per field.
+  records of five layouts split into a stream per field. It also decodes
+  the C library's Huffman, FSE and PIVCO Huffman frames of 1 MiB here.
   The README's
   [interoperability check](../README.md#interoperability-check) shows how
   to build and run it.

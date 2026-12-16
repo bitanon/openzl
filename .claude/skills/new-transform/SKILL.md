@@ -23,8 +23,9 @@ description: "Add or extend an OpenZL transform, decoding path or compression gr
    multi-output transform needs the same. The C library hands a transform
    its inputs in reverse order of the streams: decode a C frame by hand to
    confirm which stream is which.
-   The writer lays out any tree of `Plan`s up to the decoder's 64 nodes a
-   block. Check the longest composed graph, including a split whose
+   The writer lays out any tree of `Plan`s up to the encoder's 64 nodes a
+   block (`_maxNodes` in `select.dart`); the decoder takes the C library's
+   limit, 19,999 from version 20. Check the longest composed graph, including a split whose
    columns each run auto.
 3. Add the ID to `TransformId` in `lib/src/core/format.dart`, and the
    algorithm, both directions, in a file of `lib/src/algorithms/`. In

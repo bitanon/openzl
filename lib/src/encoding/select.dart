@@ -44,8 +44,8 @@ Plan choosePlan(
   };
 }
 
-// The most transforms a block holds: Meta's decoder takes any number, this
-// library's at most 64.
+// The most transforms this encoder writes in a block. Decoders, this
+// library's and Meta's, take up to 19,999.
 const _maxNodes = 64;
 
 /// The most fields a record may have: the split and a conversion for each

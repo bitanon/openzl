@@ -30,7 +30,12 @@ Uint8List? readBlock(
   final n = modern ? count - 1 : count;
   final streams = version == 8 ? r.byte() : r.varint();
   final flags = modern ? frame.flags : r.byte();
-  if (n > 64 || (!modern && flags > 3)) {
+  // The C library takes fewer than 10,000 transforms a block before
+  // version 20, and fewer than 20,000 from it. Version 8 counts at most 255.
+  if (n >= (version < 20 ? 10000 : 20000)) {
+    throw const FormatException('Too many OpenZL transforms');
+  }
+  if (!modern && flags > 3) {
     throw const FormatException('Unsupported block layout');
   }
   final (nodes, slots) = readPayload(r, n, streams, version);

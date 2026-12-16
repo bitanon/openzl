@@ -103,6 +103,10 @@ each field of a record on its own.
   - A decoded stream between transforms may exceed the remaining output
     limit by 64 KiB: a small block may hold a table of 256 Huffman
     weights, and the C library decodes such frames.
+  - The decoder takes as many transforms per block as Meta's C library,
+    9,999 before version 20 and 19,999 from it, instead of 64, so frames
+    of `ZL_GRAPH_HUFFMAN`, `ZL_GRAPH_FSE` and `ZL_GRAPH_HUFFMAN_PIVCO` on
+    1 MiB decode. The work limit still bounds what they cost.
 - ⚡ **Performance**
   - On the x64 Dart VM (AOT), the default codec encodes 32-byte inputs
     1.3× to 2× faster and 1 KiB inputs 9% to 16% faster: candidate graphs

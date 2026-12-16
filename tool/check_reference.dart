@@ -98,8 +98,26 @@ Future<void> main(List<String> args) async {
     }
     count++;
   }
-  print('Verified ${openzlVectors.length} C fixtures and $count Dart frames.');
+  // Meta's Huffman, FSE and PIVCO Huffman graphs cut 1 MiB into more than
+  // 64 transforms: their fixtures' inputs, repeated, decode here.
+  var large = 0;
+  for (final graph in [21, 22, 31]) {
+    final unit = openzlVectors.firstWhere((v) => v.$1 == graph).$4;
+    final data = unit * ((2 << 20) ~/ unit.length);
+    final frame = await reference(graph, 28, 3, data);
+    if (_hex(openzl.decode(_bytes(frame))) != data) {
+      throw StateError('Mismatch for C graph $graph on 1 MiB');
+    }
+    large++;
+  }
+  print('Verified ${openzlVectors.length} C fixtures, $large C frames of '
+      '1 MiB and $count Dart frames.');
 }
+
+Uint8List _bytes(String hex) => Uint8List.fromList([
+      for (var i = 0; i < hex.length; i += 2)
+        int.parse(hex.substring(i, i + 2), radix: 16),
+    ]);
 
 const _patterns = 19;
 

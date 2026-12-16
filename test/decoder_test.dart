@@ -570,6 +570,26 @@ List<int> _varint(int n) {
   return out..add(n);
 }
 
+// Four stored bytes run through [count] conversions that only relabel
+// them: to integers, records and bytes again if [count] is odd, then pairs
+// to integers and back.
+Uint8List _relabels(int count, {int version = 28}) => _frame(
+      [
+        if (count.isOdd) ...[
+          (10, [0]),
+          (7, []),
+          (5, [])
+        ],
+        for (var i = count.isOdd ? 3 : 0; i < count; i += 2) ...[
+          (10, [0]),
+          (9, []),
+        ],
+      ],
+      [1, 2, 3, 4],
+      4,
+      version: version,
+    );
+
 // A 64 KiB constant run through [deltas] 32-bit delta passes.
 Uint8List _deltaChain(int deltas, {int version = 28}) => _frame(
       [
@@ -607,6 +627,8 @@ void main() {
       (fromHex('dca5b1d702010400'), 'Invalid header checksum'),
       // One transform of one input, and two stored streams.
       (fromHex('dca5b1d700010402020000000000'), 'Unsupported block layout'),
+      // Block flags past the two checksums, before version 21.
+      (_relabels(3, version: 19)..[11] = 4, 'Unsupported block layout'),
       (_fieldLz(distances: '44440401'), 'Invalid stream distance'),
       (_fieldLz(distances: '44440500'), 'Invalid stream distance'),
       (_fieldLz(headers: '010202020218'), 'Invalid transform input'),
@@ -1572,6 +1594,22 @@ void main() {
           () => openzl.decode(_deltaChain(8, version: version)),
           throwsWith<FormatException>(
             'FormatException: OpenZL transforms exceed work limit',
+          ),
+        );
+      }
+    });
+    test('blocks hold as many transforms as the C decoder takes', () {
+      // Conversions that only relabel the stream cost no work. The C
+      // decoder takes 9,999 a block before version 20, and 19,999 from it.
+      for (final (version, limit) in [(19, 10000), (20, 20000), (28, 20000)]) {
+        expect(
+          openzl.decode(_relabels(limit - 1, version: version)),
+          [1, 2, 3, 4],
+        );
+        expect(
+          () => openzl.decode(_relabels(limit, version: version)),
+          throwsWith<FormatException>(
+            'FormatException: Too many OpenZL transforms',
           ),
         );
       }
