@@ -1,127 +1,51 @@
-# _next_
+# 0.4.0
 
-LZ, Field LZ, Huffman, PIVCO Huffman, FSE, numeric transformer, partition,
-struct split, float, bit split and merge sorted decoding, and blocks that
-store several streams. Automatic selection adds Zstandard, Huffman, FSE,
-64-bit integers, range packing, a stream per byte position and tokens, a
-`level` option sets Zstandard's effort, and a `fields` graph compresses
-each field of a record on its own.
+Frames of Meta's LZ, Field LZ, Huffman, FSE, numeric and partition graphs
+now decode, `auto` writes much smaller frames of text, floats and repeated
+integers, and a Zstandard `level` and a `fields` graph give more control.
 
 - ✨ **New**
-  - `OpenZLCodec` and `OpenZLEncoder` take a Zstandard `level`, from 1 to
-    22, for `OpenZLGraph.zstd` and the Zstandard candidates of `auto` and
-    `transpose`. The default, 3, writes the same frames as before. At level
-    9, 1 MiB of logs takes 156 KiB instead of 197 and encodes about four
-    times slower; decoding is as fast at every level.
-  - `OpenZLGraph.fields` splits records into the fields that the new
-    `fields` option of `OpenZLCodec` and `OpenZLEncoder` lists by width,
-    and compresses each field on its own as `auto` would, joined by split
-    by struct (standard transform 41). 1 MiB of 16-byte log records takes
-    203 KiB where `auto` takes 361 and `transpose` 227, and of 24-byte
-    trades 267 KiB instead of 456 and 319, encoded faster than `auto`
-    does.
-  - The decoder reads Field LZ (standard transform 24) and the blocks Meta's
-    C library writes for it, which store several streams and join them.
-    Frames of Meta's default Field LZ graph, `ZL_GRAPH_FIELD_LZ`, decode.
-  - The decoder reads offset and length quantization (standard transforms
-    25 and 26) and transpose splits (4 and 30 to 32), which Field LZ
-    graphs use for their integers and records.
-  - The decoder reads the Huffman and FSE coders of version 15 and later
-    (standard transforms 49 to 52), with flatpack (29), tokenization (36
-    and 37) and n-way splits (40, 47 and 48). Frames of Meta's
-    `ZL_GRAPH_HUFFMAN` and `ZL_GRAPH_FSE` decode, inputs of 100,000
-    elements or more included.
-  - The decoder reads the Huffman and FSE of versions 8 to 14 (standard
-    transforms 15 to 17), so frames of these graphs and of Field LZ decode
-    at every version the decoder reads.
-  - The decoder reads range packing (standard transform 35), divide-by
-    (53) and sparse numbers (66), and delta and ZigZag on 64-bit integers.
-    Frames of Meta's `ZL_GRAPH_TRANSFORMER_NUMERIC` decode.
-  - The decoder reads PIVCO Huffman (standard transform 67, from version
-    27), so frames of Meta's `ZL_GRAPH_HUFFMAN_PIVCO` decode, in blocks
-    of any size up to 256 MiB.
-  - The decoder reads partitioning (standard transform 64), with its
-    presets, so frames of Meta's `ZL_GRAPH_PARTITION_BITPACK` decode.
-  - The decoder reads LZ (standard transform 19), the muxed lengths it
-    takes (65), whose decoder writes two streams, and sentinel values (18),
-    all from version 24, so frames of Meta's `ZL_GRAPH_LZ` decode.
-  - The decoder reads split by struct (standard transform 41, from version
-    9) and the big-endian numeric and struct conversions (13 and 14, from
-    version 21), so frames of Meta's split-by-struct graphs and
-    `ZL_Node_convertSerialToNumBE` decode.
-  - The decoder reads float deconstruction (standard transform 33) of
-    float32, bfloat16 and float16, so frames of Meta's
-    `ZL_NODE_FLOAT32_DECONSTRUCT` and its twins decode.
-  - The decoder reads bit split (standard transform 63, from version 24)
-    on integers of 8 to 64 bits, so frames of Meta's
-    `ZL_NODE_BITSPLIT_TOP8`, `ZL_NODE_BITSPLIT_FP` and
-    `ZL_NODE_BITSPLIT_BF16` decode.
-  - The decoder reads merge sorted (standard transform 43, from version 9),
-    so frames of Meta's `ZL_Compressor_registerMergeSortedGraph` decode.
+  - `level` on `OpenZLCodec` and `OpenZLEncoder`, from 1 to 22, sets
+    Zstandard's effort for `OpenZLGraph.zstd` and the Zstandard candidates
+    of `auto` and `transpose`. The default, 3, writes the same frames as
+    before. At level 9, 1 MiB of logs takes 156 KiB instead of 197 and
+    encodes about 4× slower; decoding is as fast at every level.
+  - `OpenZLGraph.fields` compresses each field of a record on its own, as
+    `auto` would, with the field widths that the new `fields` option of
+    `OpenZLCodec` and `OpenZLEncoder` lists. 1 MiB of 16-byte log records
+    takes 203 KiB where `auto` takes 361 and `transpose` 227, and of
+    24-byte trades 267 KiB instead of 456 and 319, encoded faster than
+    `auto` does.
+  - The decoder reads frames of Meta's `ZL_GRAPH_FIELD_LZ`, `ZL_GRAPH_LZ`,
+    `ZL_GRAPH_HUFFMAN`, `ZL_GRAPH_HUFFMAN_PIVCO`, `ZL_GRAPH_FSE`,
+    `ZL_GRAPH_TRANSFORMER_NUMERIC` and `ZL_GRAPH_PARTITION_BITPACK`, of its
+    split-by-struct and merge-sorted graphs, and of its float-deconstruct,
+    bit-split and big-endian nodes, including blocks that store several
+    streams. That adds standard transforms 4, 13 to 19, 24 to 26, 29 to
+    33, 35 to 37, 40, 41, 43, 47 to 53 and 63 to 67, in every format
+    version that defines them, and delta and ZigZag on 64-bit integers.
 - 🔧 **Improvements**
-  - `OpenZLGraph.auto` tries Zstandard on blocks of 256 bytes or more that
-    its other candidates shrink less than 16 times, and keeps it when it is
-    a sixteenth smaller. On integers of 16 to 64 bits it also tries
-    Zstandard after grouping bytes by position, after differences, or
-    both. Frames of logs, JSON, CSV and source code shrink by 34% to 40%,
-    and of 10,000 doubles from 27,373 bytes to 10,449, or to 4,190 once
-    tokenized. Such blocks encode and decode more slowly, at Zstandard's
-    speed.
-  - The encoder writes blocks that store several streams. `transpose`
-    stores each byte position of the records in a stream of its own,
-    compressed on its own, when that is smaller, and `auto` does the same
-    with the bytes of integers, or of their differences, when it saves a
-    sixteenth. Each stream may be Huffman coded (standard transform 50), as
-    `auto` also codes whole blocks of 4 KiB or more of uneven bytes, or FSE
-    coded (49, with its counts in 52) when that is a thirty-second smaller.
-    5,000 sensor records with `transpose` shrink from 9,517 bytes to 3,521.
-    These blocks decode more slowly. `auto` takes up to twice as long to
-    encode integers, and `transpose` up to four times.
-  - `OpenZLGraph.auto` tokenizes blocks of 4 KiB or more of 16, 32 or
-    64-bit integers that repeat few values (standard transform 37) when
-    that saves a sixteenth: the distinct values, sorted, and for each
-    integer its index among them, one byte for up to 256 values and two
-    for more, each stream compressed on its own. Sorting turns a walk
-    through the values into small steps through the indices. 1 MiB of
-    32-bit codes takes 91 KiB instead of 104 with a stream per byte (320
-    in 0.3.0), and 1 MiB of float32 readings in steps of 0.01 takes 113
-    KiB instead of 212 (544 in 0.3.0). Such blocks take up to twice as
-    long to encode as the plans they replace.
-  - `OpenZLGraph.auto` also stores each byte position of values in a
-    stream of its own when they differ as widely as they range, as most
-    floats do, in records of 2, 4 or 8 bytes as the entropy of each
-    position in the first 4 KiB suggests. 1 MiB of float32 weights takes
-    855 KiB instead of 948, of float32 audio 783 instead of 927, and of
-    16-byte records 361 instead of 528. Such blocks take up to 2.5 times
-    as long to encode, and decode faster.
-  - `OpenZLGraph.auto` reads blocks as 64-bit integers too, and bit packs
-    differences that lie in a narrow range away from zero as offsets from
-    the smallest one (standard transform 35).
-  - A transform that takes no private header, such as a conversion, ZigZag
-    or a split, ignores one as Meta's C library does, instead of rejecting
-    the frame.
-  - A decoded stream between transforms may exceed the remaining output
-    limit by 64 KiB: a small block may hold a table of 256 Huffman
-    weights, and the C library decodes such frames.
-  - The decoder takes as many transforms per block as Meta's C library,
-    9,999 before version 20 and 19,999 from it, instead of 64, so frames
-    of `ZL_GRAPH_HUFFMAN`, `ZL_GRAPH_FSE` and `ZL_GRAPH_HUFFMAN_PIVCO` on
-    1 MiB decode. The work limit still bounds what they cost.
-- ⚡ **Performance**
-  - On the x64 Dart VM (AOT), the default codec encodes 32-byte inputs
-    1.3× to 2× faster and 1 KiB inputs 9% to 16% faster: candidate graphs
-    are compared by size without being written. The encoded bytes are
-    unchanged.
-  - On the x64 Dart VM (AOT), FSE decodes 2.2× to 3× faster, Huffman
-    1.8× to 2.4× faster, and Huffman of 16-bit symbols 1.46× faster: they
-    read their bits a byte at a time into a window, without bounds checks.
-    Frames of Meta's `ZL_GRAPH_FSE` and `ZL_GRAPH_HUFFMAN` benefit too, and
-    1 MiB of float32 readings with `transpose` decodes 1.5× faster.
-  - On the x64 Dart VM (AOT), tokenized integers (standard transforms 36
-    and 37) of 2, 4 or 8 bytes with indices of 1 or 2 bytes decode 6.5× to
-    9.9× faster: each value is copied through typed lists, without bounds
-    checks, instead of as a range of bytes. Frames of Meta's tokenize
-    graphs benefit too.
+  - `OpenZLGraph.auto` tries more plans for each block and keeps one only
+    when it saves enough: Zstandard, a stream per byte position of
+    integers or of their differences, Huffman or FSE coding, tokens for
+    integers that repeat few values, 64-bit integers and range packing.
+    Frames of logs, JSON, CSV and source code shrink by 34% to 40%, 1 MiB
+    of 32-bit codes takes 91 KiB instead of 320, 1 MiB of float32 readings
+    113 KiB instead of 544, and 10,000 doubles 4,190 bytes instead of
+    27,373. Such blocks take up to 2.5× as long to encode, and some decode
+    more slowly. openzl 0.3.0 cannot decode the blocks that use Huffman,
+    FSE, tokens, range packing or several streams; Meta's C library can.
+  - `OpenZLGraph.transpose` stores each byte position of the records in a
+    stream of its own, Huffman or FSE coded, when that is smaller: 5,000
+    sensor records shrink from 9,517 bytes to 3,521. It takes up to 4× as
+    long to encode, and decodes more slowly.
+  - The decoder accepts frames that Meta's C library accepts and 0.3.0
+    rejected: a private header on a transform that takes none, a stream
+    between transforms up to 64 KiB past the remaining output limit, and
+    up to 9,999 transforms per block before version 20 and 19,999 from
+    it, instead of 64. The work limit still bounds what they cost.
+- 📦 **Dependencies**
+  - Bump `hashlib` to `^4.2.3`.
 
 # 0.3.0
 
