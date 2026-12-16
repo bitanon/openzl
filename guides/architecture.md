@@ -82,7 +82,11 @@ distinct values and writes the indices. Its alphabet and indices are
 planned by `_autoPlan` again, the alphabet in at most eight nodes. Last,
 `reshapePlan` in `backend.dart` tries the Zstandard chains and the splits
 of integers into one stream per byte position, each column planned by
-`_autoPlan` again. The chains and splits are ranked on a 16 KiB sample, a
+`_autoPlan` again. Values whose differences are as wide as they are, such
+as most floats, are split only by byte position: `columnWidth` picks
+records of 2, 4 or 8 bytes by the entropy of each column of the first
+4 KiB, and Zstandard runs on the whole block only if its sample promised
+the target too. The chains and splits are ranked on a 16 KiB sample, a
 split winning only by a sixteenth, and each is kept only if it saves a
 sixteenth; tokens are kept only if they save a sixteenth over the result.
 Planned first, tokens also bound the sample: a chain that does not

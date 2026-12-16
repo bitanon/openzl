@@ -1,7 +1,7 @@
 // Copyright (c) 2026, Sudipto Chandra
 // All rights reserved. Check LICENSE file for details.
 
-import 'dart:math' show min;
+import 'dart:math' show ln2, log, min;
 import 'dart:typed_data';
 
 import '../algorithms/delta.dart';
@@ -52,10 +52,12 @@ enum _Chain {
 /// With [integers], integers of the width that [numericWidth] finds are
 /// also tried transposed, as ZigZag deltas, or both, and as columns of
 /// their bytes or of the bytes of their deltas, each stored as [columns]
-/// plans it. A block larger than the sample is compressed in full with the
-/// chain that does best on its start, a split only if it does better by a
-/// sixteenth, and then with the best chain for Zstandard too: Zstandard
-/// finds more repeats in a whole block than in its start.
+/// plans it. Integers that differ as widely as they range, such as most
+/// floats, are tried only as columns of their bytes, of the width that
+/// [columnWidth] finds. A block larger than the sample is compressed in
+/// full with the chain that does best on its start, a split only if it
+/// does better by a sixteenth, and then with the best chain for Zstandard
+/// too: Zstandard finds more repeats in a whole block than in its start.
 Plan? reshapePlan(
   Uint8List src,
   int best,
@@ -65,8 +67,15 @@ Plan? reshapePlan(
   bool integers = true,
   int? below,
 }) {
-  final width =
-      integers && src.length >= _numericMinimum ? numericWidth(src) : 0;
+  final target = min(best - best ~/ 16, below ?? best);
+  final numeric = integers && src.length >= _numericMinimum;
+  var width = numeric ? numericWidth(src) : 0;
+  // Their differences take as many bits as the integers, but a column of
+  // their bytes may still repeat few values, as the exponents of floats do.
+  final wide = numeric && width == 0;
+  if (wide) {
+    width = columnWidth(src, target);
+  }
   // Bytes that neither LZ4 nor bit packing shrank look random: Zstandard
   // would find nothing either.
   if (width == 0 && best >= src.length) {
@@ -74,10 +83,10 @@ Plan? reshapePlan(
   }
   final chains = [
     for (final chain in _Chain.values)
-      if (width != 0 || chain == _Chain.bytes)
+      if (chain == _Chain.bytes ||
+          width != 0 && (!wide || chain == _Chain.columns))
         if (_columnNodes(chain, width, maxNodes) > 0) chain,
   ];
-  final target = min(best - best ~/ 16, below ?? best);
   final whole = src.length <= _sampleSize;
   final sample = whole ? src : Uint8List.sublistView(src, 0, _sampleSize);
   Plan? plan(Uint8List data, _Chain chain) => _plan(
@@ -115,7 +124,9 @@ Plan? reshapePlan(
     return null;
   }
   var full = plan(src, splits ? splitChain : zstdChain);
-  if (splits) {
+  // Integers that differ widely seldom repeat: Zstandard runs on the whole
+  // block only if its start promised the target too.
+  if (splits && (!wide || zstd.size * src.length < target * sample.length)) {
     final other = plan(src, zstdChain)!;
     if (full == null || other.size < full.size) {
       full = other;
@@ -152,6 +163,75 @@ int numericWidth(Uint8List src) {
     }
   }
   return width;
+}
+
+/// The width, 4, 8 or 2, whose columns of bytes, coded each on its own,
+/// promise [src] in fewer than [target] bytes, judged on its first 4 KiB
+/// by the entropy of each column; or 0 when none does. Another width than
+/// the first that promises must promise a thirty-second less, since its
+/// extra columns cost tables and headers.
+int columnWidth(Uint8List src, int target) {
+  final n = src.length, length = n < _entropySample ? n : _entropySample;
+  // How often each value occurs at each position modulo 8, which the
+  // columns of every width add up: [length] is a multiple of each width
+  // tried, as [n] is or 4 KiB.
+  final counts = Uint32List(8 << 8);
+  for (var i = 0; i < length; i++) {
+    counts[(i & 7) << 8 | src[i]]++;
+  }
+  // k log k for the counts below 64, which most values of a sample take.
+  final kLogK = Float64List(64);
+  for (var k = 2; k < 64; k++) {
+    kLogK[k] = k * log(k);
+  }
+  var width = 0;
+  var estimate = target * length / n;
+  for (final w in const [4, 8, 2]) {
+    if (n % w != 0) {
+      continue;
+    }
+    final size = _columnBytes(counts, length, w, kLogK);
+    if (size < (width == 0 ? estimate : estimate - estimate / 32)) {
+      estimate = size;
+      width = w;
+    }
+  }
+  return width;
+}
+
+// The leading bytes that judge the columns of each width.
+const _entropySample = 4096;
+
+// The bytes a sample of [length] bytes takes in [width] columns, each at
+// its entropy, from the [counts] of its values at each position modulo 8.
+// Unlike the collision entropy, which [entropyMayWin] bounds a whole block
+// with, it does not take a column that mixes few and many values for one
+// of few: the exponents of floats and their fractions. The entropy of a
+// sample is biased low, the more so the fewer bytes a column holds; Miller
+// and Madow's correction adds half a nat for each value a column holds but
+// its first.
+double _columnBytes(
+  Uint32List counts,
+  int length,
+  int width,
+  Float64List kLogK,
+) {
+  final m = length ~/ width;
+  // In nats: m log m for each column, less k log k for each value.
+  var nats = width * m * log(m);
+  for (var c = 0; c < width; c++) {
+    for (var s = 0; s < 256; s++) {
+      var k = 0;
+      for (var p = c; p < 8; p += width) {
+        k += counts[p << 8 | s];
+      }
+      if (k != 0) {
+        nats += 0.5 - (k < 64 ? kLogK[k] : k * log(k));
+      }
+    }
+    nats -= 0.5;
+  }
+  return nats / ln2 / 8;
 }
 
 int _spanBits(Uint8List src, int width) {

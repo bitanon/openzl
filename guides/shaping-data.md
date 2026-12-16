@@ -55,7 +55,7 @@ into one array per field helps more. The 5,000 sensor records:
 
 | Layout                                           |  Bytes | Frame bytes |
 | ------------------------------------------------ | -----: | ----------: |
-| Records, `auto`                                  | 40,000 |      21,044 |
+| Records, `auto`                                  | 40,000 |       3,705 |
 | Records, `transpose` with `recordWidth: 8`       | 40,000 |       3,705 |
 | Records, `zstd`                                  | 40,000 |      21,044 |
 | Three columns, one `auto` frame each             | 40,000 | 47 + 1,551 + 1,049 = 2,647 |

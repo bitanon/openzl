@@ -69,7 +69,9 @@ defaults to 4. The input must hold whole records, or `encode` throws
 `ArgumentError`. In the showcase, a 128 by 128 RGB gradient of 49,152 bytes
 becomes a 953-byte frame, and 5,000 sensor records of 8 bytes go from
 40,000 bytes to 3,521. Standalone Zstandard writes 34,629 and 20,696 bytes
-for the same inputs.
+for the same inputs. `auto` also groups records of 2, 4 or 8 bytes when
+their first 4 KiB suggest it; name `transpose` for other widths, such as
+these 3-byte pixels, or when you know the width.
 
 Even better than records are separate columns: see
 [Shaping data for compression](shaping-data.md#columns-beat-records).

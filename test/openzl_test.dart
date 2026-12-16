@@ -485,6 +485,28 @@ void main() {
         ...deltas,
       ]);
     });
+    test('integers that differ widely are split by byte position', () {
+      final random = Random(7);
+      double normal() =>
+          sqrt(-2 * log(1 - random.nextDouble())) *
+          cos(2 * pi * random.nextDouble());
+      // Weights of a model: random signs and fractions, few exponents.
+      final weights = words(8192, 4, float: true, (_) => normal() * 0.02);
+      expect(numericWidth(weights), 0);
+      expect(columnWidth(weights, weights.length), 4);
+      expect(
+          plan(weights), [TransformId.transposeSplit4, TransformId.toStruct]);
+      // As doubles, the exponents fill two of every eight bytes.
+      final doubles = words(4096, 8, float: true, (_) => normal() * 0.02);
+      expect(columnWidth(doubles, doubles.length), 8);
+      expect(
+          plan(doubles), [TransformId.transposeSplit8, TransformId.toStruct]);
+      // Random bytes have no column worth a split.
+      final noise = Uint8List.fromList(
+          [for (var i = 0; i < 16384; i++) random.nextInt(256)]);
+      expect(columnWidth(noise, noise.length - noise.length ~/ 16), 0);
+      expect(plan(noise), isEmpty);
+    });
     test('a split that wins the sample is checked on the whole block', () {
       // Past the first 16 KiB, the codes still split.
       final random = Random(12);

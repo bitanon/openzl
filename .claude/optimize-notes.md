@@ -30,6 +30,17 @@ where the two disagree.
   promised, so `reshapePlan` compresses the whole block with both.
 - **Tried and lost in `tokenizeInts`:** values stored beside their ids in
   the hash table, and sorting packed value-and-id keys: both within noise.
+- **Judging columns:** collision entropy, a fair bound for a whole block,
+  reads a column that mixes few and many values (float exponents beside
+  fractions) as one of few values, and chose 2-byte records for float32.
+  `columnWidth` uses Shannon entropy with Miller and Madow's correction:
+  4 bytes for float32, 8 for float64. It runs on every wide or random
+  block, so it counts its 4 KiB once by position modulo 8, which the
+  columns of 4 and 2 add up, and reads k log k for counts below 64 from a
+  table built per call: 36 to 15 µs per block, the same widths.
+- **Wide values skip Zstandard's whole-block check** unless its sample
+  promised the target: float32 weights went from 12-15 to 8.5-11 ms per
+  MiB, with the same frames.
 - **LZ4:** check both overlapping matches and long literal runs.
 - **Checksums:** keep the 32-bit extraction path of `hash32` on
   JavaScript.

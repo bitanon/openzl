@@ -31,6 +31,9 @@ log, five to ten times longer than LZ4, for a frame 12 to 35% smaller.
 Integers that repeat few values also get tokenized, which plans their
 values and their indices as two more blocks: 1 MiB of float32 readings in
 steps of 0.01 takes twice as long to encode, for a frame 47% smaller.
+Values that differ widely, such as most floats, get a stream per byte
+position: 1 MiB of float32 weights takes 2.2 times as long to encode, for
+a frame 10% smaller.
 
 So:
 

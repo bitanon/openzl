@@ -81,7 +81,7 @@ Future<void> main(List<String> args) async {
   print('Verified ${openzlVectors.length} C fixtures and $count Dart frames.');
 }
 
-const _patterns = 17;
+const _patterns = 19;
 
 // [size] bytes of pattern [k]: bytes, then integers and text that steer
 // the automatic graph to each of its plans.
@@ -154,6 +154,12 @@ Uint8List _pattern(int k, int size, Random random) {
       case 16: // 12 values of 64 bits: tokenized as 8-byte integers.
         view.setInt64(
             i, (random.nextInt(12) + 1) * 0x0123456789abcdef, Endian.little);
+      case 17: // Normal float32 weights: a stream per byte position.
+        for (var j = 0; j < 8; j += 4) {
+          view.setFloat32(i + j, _normal(random) * 0.02, Endian.little);
+        }
+      case 18: // Normal float64 weights: a stream per byte position.
+        view.setFloat64(i, _normal(random) * 0.02, Endian.little);
       default: // 32-bit deltas of 1000 plus 0 to 99: range-packed.
         for (var j = 0; j < 8; j += 4) {
           t += 1000 + random.nextInt(100);
@@ -163,3 +169,7 @@ Uint8List _pattern(int k, int size, Random random) {
   }
   return data;
 }
+
+// A normally distributed number, by the Box-Muller transform.
+double _normal(Random random) =>
+    sqrt(-2 * log(1 - random.nextDouble())) * cos(2 * pi * random.nextDouble());

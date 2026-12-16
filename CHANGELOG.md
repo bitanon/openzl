@@ -79,6 +79,13 @@ a `level` option sets Zstandard's effort.
     in 0.3.0), and 1 MiB of float32 readings in steps of 0.01 takes 113
     KiB instead of 212 (544 in 0.3.0). Such blocks take up to twice as
     long to encode as the plans they replace.
+  - `OpenZLGraph.auto` also stores each byte position of values in a
+    stream of its own when they differ as widely as they range, as most
+    floats do, in records of 2, 4 or 8 bytes as the entropy of each
+    position in the first 4 KiB suggests. 1 MiB of float32 weights takes
+    855 KiB instead of 948, of float32 audio 783 instead of 927, and of
+    16-byte records 361 instead of 528. Such blocks take up to 2.5 times
+    as long to encode, and decode faster.
   - `OpenZLGraph.auto` reads blocks as 64-bit integers too, and bit packs
     differences that lie in a narrow range away from zero as offsets from
     the smallest one (standard transform 35).

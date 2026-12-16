@@ -207,8 +207,9 @@ const codec = OpenZLCodec(
 ### Records
 
 Fixed-size records mix unlike bytes: a timestamp, then an ID, then a
-value. The `transpose` graph regroups them so that each field's bytes sit
-together, then compresses each group automatically:
+value. Grouping the bytes at each position of a record helps, each group
+then compressed automatically: `auto` tries records of 2, 4 and 8 bytes,
+and the `transpose` graph takes the width you name:
 
 ```dart
 // 1000 readings of 8 bytes: a 32-bit time, a 16-bit sensor ID and a
@@ -223,7 +224,7 @@ for (var i = 0; i < 1000; i++) {
 final input = Uint8List.sublistView(records);
 
 const readings = OpenZLCodec(graph: OpenZLGraph.transpose, recordWidth: 8);
-print(openzl.encode(input).length); // 2595, auto
+print(openzl.encode(input).length); // 273, auto
 print(readings.encode(input).length); // 475, transpose
 ```
 
@@ -246,8 +247,9 @@ for (final graph in OpenZLGraph.values) {
 }
 ```
 
-On the readings above, `transpose` with `recordWidth: 8` writes 475
-bytes, and `zstd` and `auto` 2,595.
+On the readings above, `auto` writes 273 bytes, as `transpose` does with
+its default `recordWidth` of 4; with `recordWidth: 8` it writes 475, and
+`zstd` 2,595.
 
 ### Frames from outside
 
@@ -304,11 +306,14 @@ bit on frequent bytes, replaces Huffman when it saves a thirty-second.
 Integers also go to Zstandard transposed, as differences, or both, or are
 split into a stream per byte position, of the integers or of their
 differences, each compressed on its own; the first 16 KiB of the block
-decide which, and a split must win there by a sixteenth. Blocks of at
-least 4 KiB of 16, 32 or 64-bit integers that repeat few values are also
-tokenized: their distinct values, sorted, and an index into them for each
-integer, each stream compressed on its own, kept when that saves a
-sixteenth over every other candidate. The first 8 KiB decide the width. On text, `auto` then
+decide which, and a split must win there by a sixteenth. Values whose
+differences are as wide as they are, such as most floats, are split only
+by byte position, in records of 2, 4 or 8 bytes as the first 4 KiB
+suggest. Blocks of at least 4 KiB of 16, 32 or 64-bit integers that repeat
+few values are also tokenized: their distinct values, sorted, and an index
+into them for each integer, each stream compressed on its own, kept when
+that saves a sixteenth over every other candidate. The first 8 KiB decide
+the width. On text, `auto` then
 writes what `OpenZLGraph.zstd` writes: Zstandard's output plus about 25
 bytes of frame and checksums. Name `zstd` to skip the comparison. Meta's
 C library also compresses text to about Zstandard's size; OpenZL's gains
@@ -389,9 +394,9 @@ pass.
   bytes, and the encoder reproduces 7 of them byte for byte.
 - **Both directions against the C library.** The
   [interoperability check](#interoperability-check) regenerates every
-  reference frame with the C library and has it decode 955 frames from this
-  encoder: every graph, at eight sizes from empty to just over 1 MiB, with
-  17 data patterns, and records of three widths split into a stream per
+  reference frame with the C library and has it decode 1067 frames from
+  this encoder: every graph, at eight sizes from empty to just over 1 MiB,
+  with 19 data patterns, and records of three widths split into a stream per
   byte.
 - **Corruption is rejected.** Every truncation and every single-bit flip of
   the checksummed reference frames raises `FormatException`, and the
@@ -505,11 +510,11 @@ cc -I"$REF/include" -I"$REF/src" tool/reference.c "$REF/libopenzl.a" \
 dart run tool/check_reference.dart build/reference
 ```
 
-It prints `Verified 108 C fixtures and 955 Dart frames.` The three arguments
-to the C program select a graph, frame version and checksum flags, and it
-reads and writes hex. For example, `echo 616263 | build/reference 0 28 3`
-writes the stored frame for `abc` with both checksums. A graph of `-1`
-decodes a frame.
+It prints `Verified 108 C fixtures and 1067 Dart frames.` The three
+arguments to the C program select a graph, frame version and checksum
+flags, and it reads and writes hex. For example,
+`echo 616263 | build/reference 0 28 3` writes the stored frame for `abc`
+with both checksums. A graph of `-1` decodes a frame.
 
 ## 📄 License
 

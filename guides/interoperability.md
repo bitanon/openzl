@@ -92,8 +92,8 @@ own output:
   of them byte for byte.
 - **Both directions.** `tool/check_reference.dart` drives a small C
   program, `tool/reference.c`, linked against the pinned library. It
-  regenerates every fixture and has the C library decode 955 frames from
-  this encoder: every graph, eight sizes from empty to just over 1 MiB, 17
+  regenerates every fixture and has the C library decode 1067 frames from
+  this encoder: every graph, eight sizes from empty to just over 1 MiB, 19
   data patterns, and records of three widths split into a stream per byte.
   The README's
   [interoperability check](../README.md#interoperability-check) shows how

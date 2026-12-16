@@ -75,7 +75,10 @@ one with its headers, and keeps the smallest:
    integer, or of the differences between integers, go to a stream of
    their own, and each stream gets its own candidate from this list. The
    high bytes of small numbers are often constant, and the low bytes suit
-   Huffman or FSE.
+   Huffman or FSE. Values that differ as widely as they range, such as
+   most floats, are split only this way, in records of 2, 4 or 8 bytes as
+   the first 4 KiB suggest: the exponents of floats repeat few values even
+   where their fractions look random.
 9. **Tokens.** For blocks of 4 KiB or more of 16, 32 or 64-bit integers
    that repeat few values, such as status codes or prices: the distinct
    values, sorted, and for each integer its index among them, one byte for
