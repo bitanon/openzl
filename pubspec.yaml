@@ -7,17 +7,19 @@ version: 0.3.0
 
 topics:
   - compression
+  - decompression
   - openzl
   - codec
   - binary
 
 screenshots:
+  - description: OpenZL on eight kinds of data, its ratio against the best
+      other codec and its frame size and speed against Zstandard, as GitHub
+      shows BENCHMARK.md.
+    path: screenshots/benchmark.png
   - description: A tour of openzl in a terminal, comparing frame sizes with
       Zstandard on numbers, records and text, and rejecting bad frames.
     path: screenshots/showcase.png
-  - description: Codec throughput against Zstandard, gzip and zlib, as
-      GitHub shows BENCHMARK.md.
-    path: screenshots/benchmark.png
 
 environment:
   sdk: ^3.0.0
@@ -32,12 +34,12 @@ platforms:
 
 dependencies:
   archive: ^4.7.1
-  hashlib: ^4.2.0
+  hashlib: ^4.2.3
 
 dev_dependencies:
   lints: '>=2.0.0 <7.0.0'
   test: '>=1.23.0 <2.0.0'
-  microbench: ^0.10.1
+  microbench: ^0.10.4
   es_compression: ^2.0.16
   dart_lz4: ^1.4.0
   brotli_fast: ^1.0.0

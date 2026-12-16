@@ -130,7 +130,7 @@ Each shared skill reads this repository's notes in
   light and dark themes, and cropped at the frame's edge, with no margin
   or shadow outside it: `showcase.png`, the output of
   `example/showcase_example.dart` that the README shows too, and
-  `benchmark.png`, BENCHMARK.md's "Codec throughput" section as GitHub
+  `benchmark.png`, BENCHMARK.md's opening "At a glance" section as GitHub
   shows it. Capture them again when that output or BENCHMARK.md changes.
   pana checks them with the WebP tools, which its CI job installs.
 
