@@ -46,18 +46,8 @@ Future<void> main(List<String> args) async {
   var count = 0;
   for (final size in [0, 4, 16, 128, 1024, 16384, 131072, 1048580]) {
     for (final graph in OpenZLGraph.values) {
-      for (var k = 0; k < 6; k++) {
-        final data = Uint8List(size);
-        for (var i = 0; i < size; i++) {
-          data[i] = switch (k) {
-            0 => 65,
-            1 => i & 255,
-            2 => (i ~/ 2 >>> (8 * (i % 2))) & 255,
-            3 => (i ~/ 4 >>> (8 * (i % 4))) & 255,
-            4 => random.nextInt(256),
-            _ => random.nextInt(8),
-          };
-        }
+      for (var k = 0; k < _patterns; k++) {
+        final data = _pattern(k, size, random);
         final frame = OpenZLCodec(
           graph: graph,
           checksum: k.isEven,
@@ -71,4 +61,65 @@ Future<void> main(List<String> args) async {
     }
   }
   print('Verified ${openzlVectors.length} C fixtures and $count Dart frames.');
+}
+
+const _patterns = 13;
+
+// [size] bytes of pattern [k]: bytes, then integers and text that steer
+// the automatic graph to each of its plans.
+Uint8List _pattern(int k, int size, Random random) {
+  final data = Uint8List(size);
+  final view = ByteData.sublistView(data);
+  if (k < 6) {
+    for (var i = 0; i < size; i++) {
+      data[i] = switch (k) {
+        0 => 65,
+        1 => i & 255,
+        2 => (i ~/ 2 >>> (8 * (i % 2))) & 255,
+        3 => (i ~/ 4 >>> (8 * (i % 4))) & 255,
+        4 => random.nextInt(256),
+        _ => random.nextInt(8),
+      };
+    }
+    return data;
+  }
+  if (k == 8) {
+    const words = ['openzl ', 'frame ', 'graph ', 'zstd ', 'block\n', 'lz4 '];
+    final text = StringBuffer();
+    while (text.length < size) {
+      text.write(words[random.nextInt(words.length)]);
+    }
+    return Uint8List.fromList(text.toString().codeUnits.sublist(0, size));
+  }
+  // Integers of 4 or 8 bytes, the last bytes of a partial one left zero.
+  var x = 1.0;
+  var t = 1765880000000000;
+  for (var i = 0; i + 8 <= size; i += 8) {
+    switch (k) {
+      case 6: // 64-bit timestamps with jitter: range-packed deltas.
+        t += 1000000 + random.nextInt(50000);
+        view.setInt64(i, t, Endian.little);
+      case 7: // A 64-bit stride.
+        view.setInt64(i, i * 0x10000000 - 5, Endian.little);
+      case 9: // float32 walks in steps of 0.01: ZigZag deltas, Zstandard.
+        for (var j = 0; j < 8; j += 4) {
+          x += (random.nextDouble() - 0.5) * 0.1;
+          view.setFloat32(i + j, (x * 100).round() / 100, Endian.little);
+        }
+      case 10: // Small codes: transposed, then Zstandard.
+        for (var j = 0; j < 8; j += 4) {
+          view.setUint32(
+              i + j, const [0, 0, 1, 3, 404][random.nextInt(5)], Endian.little);
+        }
+      case 11: // A float64 walk: transposed ZigZag deltas.
+        x *= 1 + (random.nextDouble() - 0.5) * 0.002;
+        view.setFloat64(i, x, Endian.little);
+      default: // 32-bit deltas of 1000 plus 0 to 99: range-packed.
+        for (var j = 0; j < 8; j += 4) {
+          t += 1000 + random.nextInt(100);
+          view.setUint32(i + j, t & 0xffffffff, Endian.little);
+        }
+    }
+  }
+  return data;
 }

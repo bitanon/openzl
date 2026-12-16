@@ -53,8 +53,9 @@ apart, as 32-bit integers:
 ```
 
 The frame holds the first timestamp and the step. Text has no such
-structure: there the default graph uses LZ4, and the `zstd` graph writes
-smaller frames. See [Choosing a graph](choosing-a-graph.md).
+structure: there the default graph falls back to LZ4 or Zstandard, and
+frames come out about as small as Zstandard's own. See
+[Choosing a graph](choosing-a-graph.md).
 
 ## Pick the options
 

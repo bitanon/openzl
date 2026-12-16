@@ -42,7 +42,7 @@ frame.
 
 Because every block chooses on its own, a file whose first megabyte is
 numbers and whose second is text can use a numeric graph for one block and
-LZ4 for the other.
+Zstandard for the other.
 
 ## What the default graph tries
 
@@ -55,10 +55,17 @@ one with its headers, and keeps the smallest:
 3. **LZ4.** For repeated strings, as in text.
 4. **Bit packing.** When the largest byte needs fewer than 8 bits, every
    byte is stored in that many bits.
-5. **Numbers.** The block read as 32-, 16- and 8-bit integers. A constant
-   step becomes the first value, the step and a count. Otherwise the
-   differences are ZigZag encoded, so small negative steps become small
-   numbers too, and bit packed.
+5. **Numbers.** The block read as 32-, 16-, 8- and 64-bit integers. A
+   constant step becomes the first value, the step and a count. Otherwise
+   the differences are bit packed: ZigZag encoded, so small negative steps
+   become small numbers too, or, when they all lie in a narrow range away
+   from zero, as offsets from the smallest one.
+6. **Zstandard.** Tried last, on blocks of 256 bytes or more that the
+   candidates above shrink less than 16 times. For blocks of 4 KiB or more
+   that look like 16, 32 or 64-bit integers, it also compresses them with
+   their bytes grouped by position, as differences, or both, and the first
+   16 KiB decide which. It is kept only when it is a sixteenth smaller than
+   the best so far, since it decodes more slowly.
 
 The first 32 differences decide whether a numeric candidate is worth
 building at all, so the cost of trying stays low. If nothing beats the

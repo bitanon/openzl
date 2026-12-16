@@ -28,9 +28,10 @@ lib/
       bits.dart  fse.dart  huffman.dart  legacy_entropy.dart  tokenize.dart
       range_pack.dart  divide_by.dart  sparse.dart  pivco.dart
       partition.dart  lz.dart  sentinel.dart  endian.dart  float.dart
-      bit_split.dart  merge_sorted.dart
+      bit_split.dart  merge_sorted.dart  delta64.dart  delta64_web.dart
     encoding/            the encoder's own steps
       header.dart  block.dart  plan.dart  select.dart  numeric.dart
+      backend.dart
     decoding/            the decoder's own steps
       header.dart  block.dart  nodes.dart  restore.dart  join.dart
       transforms.dart
@@ -67,7 +68,12 @@ private headers and the stream, which is what lets `_autoPlan` compare
 candidates fairly: it builds the stored plan, a constant, LZ4, bit packing
 and the numeric plans of `numeric.dart`, and keeps the smallest. Each
 candidate gets a budget, the size of the best one so far, and gives up
-early when it cannot beat it.
+early when it cannot beat it. Last, when the best plan still shrinks the
+block less than 16 times, `zstdPlan` in `backend.dart` ranks the Zstandard
+chains on a 16 KiB sample and keeps the winner only if it saves a
+sixteenth. The 64-bit differences live in `delta64.dart`, which hands them
+to `delta64_web.dart` on dart2js, where an `int` holds only 53 bits
+exactly.
 
 ## Reading a frame
 

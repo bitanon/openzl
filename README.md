@@ -40,7 +40,7 @@ OpenZL library or build step. Its only dependencies are
 
 |     | Feature                            | What you get                                                                                                                                                                                                         |
 | :-: | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 🧬  | **Format-aware graphs**            | Automatic selection weighs constants, bit packing, 8, 16 and 32-bit delta pipelines and LZ4 for each 1 MiB block, and keeps the smallest, metadata included. Explicit graphs add record transposition and Zstandard. |
+| 🧬  | **Format-aware graphs**            | Automatic selection weighs constants, bit packing, 8 to 64-bit delta pipelines, LZ4 and Zstandard for each 1 MiB block, and keeps the smallest, metadata included. Explicit graphs add record transposition. |
 | 🤝  | **Interoperable with Meta OpenZL** | Checked in both directions against Meta's C library at a pinned revision: its frames decode here, and it decodes the frames written here. See [testing](#-testing-and-reliability).                                  |
 | 🛡️  | **Bounded decoding**               | Lengths are checked before anything is allocated, the output stays within `maxOutputSize`, transform work stays in proportion to the output, and corrupt or unsupported frames raise `FormatException`.              |
 | ✅  | **Checksummed**                    | XXH3 checksums of the header, each compressed block and the content are written by default, and always verified when a frame carries them.                                                                           |
@@ -222,7 +222,7 @@ for (var i = 0; i < 1000; i++) {
 final input = Uint8List.sublistView(records);
 
 const readings = OpenZLCodec(graph: OpenZLGraph.transpose, recordWidth: 8);
-print(openzl.encode(input).length); // 6197, auto
+print(openzl.encode(input).length); // 2595, auto
 print(readings.encode(input).length); // 475, transpose
 ```
 
@@ -245,8 +245,8 @@ for (final graph in OpenZLGraph.values) {
 }
 ```
 
-On the readings above, `transpose` writes 475 bytes, `zstd` 2,595 and
-`auto` 6,197.
+On the readings above, `transpose` with `recordWidth: 8` writes 475
+bytes, and `zstd` and `auto` 2,595.
 
 ### Frames from outside
 
@@ -274,7 +274,7 @@ OpenZL records the transforms of each block in the frame, so
 
 | `OpenZLGraph`    | What the encoder does                                                                                                                                     |
 | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `auto` (default) | Compares candidate sizes including metadata. Tries constants, byte packing, 8/16/32-bit delta pipelines and LZ4. Falls back to stored bytes on expansion. |
+| `auto` (default) | Compares candidate sizes including metadata. Tries constants, byte packing, 8/16/32/64-bit delta pipelines, LZ4 and Zstandard. Falls back to stored bytes on expansion. |
 | `store`          | Frames the original bytes without compression.                                                                                                            |
 | `bitpack`        | Uses only the bits needed for the largest byte in the block.                                                                                              |
 | `delta32`        | Treats each four bytes as a little-endian integer. Packs ZigZag-encoded differences.                                                                      |
@@ -295,13 +295,15 @@ Record widths range from 1 to 1,048,576 bytes and default to 4. Incomplete
 records or `delta32` words cause an `ArgumentError`. Automatic selection
 uses sampling to skip unlikely candidates. Explicit graphs can expand data.
 
-Automatic selection does not try Zstandard, which is slower, so on text it
-picks LZ4. For text and other data without fixed-width numbers,
-`OpenZLGraph.zstd` writes frames about a third smaller, and half on
-repetitive logs: Zstandard's output plus about 25 bytes of frame and
-checksums. Meta's C library also compresses such data to about Zstandard's
-size; OpenZL's gains come from structure, such as the numbers in the
-[Quickstart](#-quickstart).
+Automatic selection tries Zstandard on blocks of at least 256 bytes that
+the cheaper candidates shrink less than 16 times, and keeps it only when it
+saves a sixteenth, since it is slower. Integers also go to Zstandard
+transposed, as differences, or both; the first 16 KiB of the block decide
+which. On text, `auto` then writes what `OpenZLGraph.zstd` writes:
+Zstandard's output plus about 25 bytes of frame and checksums. Name `zstd`
+to skip the comparison. Meta's C library also compresses text to about
+Zstandard's size; OpenZL's gains come from structure, such as the numbers
+in the [Quickstart](#-quickstart).
 
 ## 📏 Compatibility and limits
 

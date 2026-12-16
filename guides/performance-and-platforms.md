@@ -22,6 +22,13 @@ asking for `lz4` gives the same frame in less time. On counters, `auto`
 finds the stride and writes 48 bytes; no explicit graph comes close. On
 random bytes, it falls back to stored bytes.
 
+`auto` tries Zstandard last, only on blocks of 256 bytes or more that the
+cheaper candidates shrink less than 16 times, and keeps it only when it is
+a sixteenth smaller. The sensor text above shrinks enough with LZ4 to skip
+that step. Less repetitive text does not, and there `auto` spends about
+the time of a `zstd` encode on top of the other candidates: on a 1 KiB
+log, five to ten times longer than LZ4, for a frame 12 to 35% smaller.
+
 So:
 
 - Keep `auto` when the data varies or you are not sure of its shape.
@@ -41,7 +48,8 @@ and 250 to 450 ns to decode them.
 When you compress many small messages, such as single records, put a batch
 of them in one frame. The frame overhead is paid once and the transforms
 see enough data to find structure. `auto` stores any block of 8 bytes or
-fewer as is, and tries the numeric pipelines only from 32 bytes.
+fewer as is, tries the numeric pipelines only from 32 bytes and Zstandard
+only from 256.
 
 ## Large inputs and memory
 

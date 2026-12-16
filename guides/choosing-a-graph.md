@@ -10,19 +10,19 @@ graph's frames.
 | Your data                                                        | Graph                                     |
 | ---------------------------------------------------------------- | ----------------------------------------- |
 | Unknown, mixed, or numbers stored as binary integers             | `auto`, the default                       |
-| Text, JSON, logs, or anything without fixed-width numbers        | `zstd`                                    |
+| Text, JSON, logs, or anything without fixed-width numbers        | `auto`, or `zstd` to skip the comparison  |
 | Fixed-width records: pixels, structs, rows of numeric fields     | `transpose` with `recordWidth`            |
 | Already compressed or encrypted bytes                            | `store`, or skip compression              |
 
-`bitpack`, `delta32` and `lz4` are single steps that `auto` already
-tries. Pick one of them only when you know it fits and want the encoder to
-skip the comparison.
+`bitpack`, `delta32`, `lz4` and `zstd` are single steps that `auto`
+already tries. Pick one of them only when you know it fits and want the
+encoder to skip the comparison.
 
 ## Each graph
 
 | Graph       | What the encoder does                                                                                                      |
 | ----------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `auto`      | Tries stored, constant, bit-packed, numeric (8, 16 and 32-bit) and LZ4 candidates for each block and keeps the smallest. |
+| `auto`      | Tries stored, constant, bit-packed, numeric (8 to 64-bit), LZ4 and Zstandard candidates per block, keeps the smallest. |
 | `store`     | Writes the bytes as they are.                                                                                              |
 | `bitpack`   | Stores each byte in as many bits as the largest byte of the block needs.                                                   |
 | `delta32`   | Reads 32-bit little-endian integers and bit packs the ZigZag-encoded differences. Takes a multiple of 4 bytes.            |
@@ -33,11 +33,13 @@ skip the comparison.
 [How OpenZL works](how-openzl-works.md#what-the-default-graph-tries)
 describes the steps of `auto` in more detail.
 
-## Text: use zstd
+## Text: auto or zstd
 
-`auto` does not try Zstandard, which is slower, so on text it usually
-picks LZ4. The `zstd` graph writes Zstandard's own output plus about 25
-bytes of frame and checksums:
+On text, `auto` tries Zstandard when the cheaper candidates shrink a block
+less than 16 times, and then usually writes what the `zstd` graph writes:
+Zstandard's own output plus about 25 bytes of frame and checksums. Name
+`zstd` to skip the comparison, or to compress text that LZ4 already
+shrinks more than 16 times even further:
 
 ```dart
 const text = OpenZLCodec(graph: OpenZLGraph.zstd);
@@ -45,9 +47,9 @@ final frame = text.encode(utf8.encode(log));
 ```
 
 In the [benchmark](../BENCHMARK.md), 1 MiB of repeated sensor text takes
-4,202 bytes with `auto` and 179 with `zstd`. On the access log of the
-[showcase](../example/showcase_example.dart), `zstd` writes 1,456 bytes
-where standalone Zstandard writes 1,433.
+4,202 bytes with `auto`, which keeps LZ4, and 179 with `zstd`. On the
+access log of the [showcase](../example/showcase_example.dart), `zstd`
+writes 1,456 bytes where standalone Zstandard writes 1,433.
 
 ## Records: use transpose
 
@@ -66,7 +68,7 @@ final frame = rgb.encode(pixels); // pixels.length is a multiple of 3
 defaults to 4. The input must hold whole records, or `encode` throws
 `ArgumentError`. In the showcase, a 128 by 128 RGB gradient of 49,152 bytes
 becomes a 953-byte frame, and 5,000 sensor records of 8 bytes go from
-40,000 bytes to 9,517. Standalone Zstandard writes 34,629 and 20,696 bytes
+40,000 bytes to 4,558. Standalone Zstandard writes 34,629 and 20,696 bytes
 for the same inputs.
 
 Even better than records are separate columns: see

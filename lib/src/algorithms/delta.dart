@@ -74,6 +74,77 @@ int _zigzagDeltas(List<int> words, Uint32List values, int mask) {
   return union;
 }
 
+/// The smallest and largest signed difference between consecutive
+/// integers of [width] bytes, 1, 2 or 4, among the first [count] + 1 in
+/// [input].
+(int, int) deltaRange(Uint8List input, int width, int count) => switch (width) {
+      1 => _deltaRange(input, count, 0xff),
+      2 => _deltaRange(words16(input), count, 0xffff),
+      _ => _deltaRange(words32(input), count, 0xffffffff),
+    };
+
+@pragma('vm:prefer-inline')
+@pragma('dart2js:prefer-inline')
+(int, int) _deltaRange(List<int> words, int count, int mask) {
+  final shift = mask.bitLength - 1;
+  var prev = words[0];
+  var lo = 0, hi = 0;
+  for (var i = 1; i <= count; i++) {
+    final value = words[i];
+    final difference = (value - prev) & mask;
+    // Negative when the top bit is set.
+    final signed = difference - (difference >>> shift) * (mask + 1);
+    if (i == 1 || signed < lo) {
+      lo = signed;
+    }
+    if (i == 1 || signed > hi) {
+      hi = signed;
+    }
+    prev = value;
+  }
+  return (lo, hi);
+}
+
+/// Each difference between consecutive integers of [width] bytes, 1, 2 or
+/// 4, in [input], minus [min], modulo the size of an integer.
+Uint32List offsetDeltas(Uint8List input, int width, int min) {
+  final values = Uint32List(input.length ~/ width - 1);
+  switch (width) {
+    case 1:
+      _offsetDeltas(input, values, min, 0xff);
+    case 2:
+      _offsetDeltas(words16(input), values, min, 0xffff);
+    default:
+      _offsetDeltas(words32(input), values, min, 0xffffffff);
+  }
+  return values;
+}
+
+@pragma('vm:prefer-inline')
+@pragma('dart2js:prefer-inline')
+void _offsetDeltas(List<int> words, Uint32List values, int min, int mask) {
+  var prev = words[0];
+  for (var i = 0; i < values.length; i++) {
+    final value = words[i + 1];
+    values[i] = (value - prev - min) & mask;
+    prev = value;
+  }
+}
+
+/// [values], each below 2^(8 * [width]), as little-endian integers of
+/// [width] bytes, 2 or 4.
+Uint8List narrowWords(Uint32List values, int width) {
+  final n = values.length;
+  if (width == 4) {
+    return Uint8List.view(values.buffer, values.offsetInBytes, n * 4);
+  }
+  final out = Uint16List(n);
+  for (var i = 0; i < n; i++) {
+    out[i] = values[i];
+  }
+  return Uint8List.view(out.buffer);
+}
+
 /// Undoes delta encoding on [data], integers of [width] bytes: returns
 /// [first], then each running sum of [data] starting from [first], or from
 /// zero when [first] is empty.

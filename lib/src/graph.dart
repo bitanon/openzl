@@ -5,7 +5,8 @@
 ///
 /// {@category Graphs}
 enum OpenZLGraph {
-  /// Choose among stored, constant, bit-packed, delta and LZ4 blocks.
+  /// Choose among stored, constant, bit-packed, delta, LZ4 and Zstandard
+  /// blocks, keeping the smallest.
   auto,
 
   /// Store bytes verbatim.

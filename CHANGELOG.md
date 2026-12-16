@@ -2,7 +2,8 @@
 
 LZ, Field LZ, Huffman, PIVCO Huffman, FSE, numeric transformer, partition,
 struct split, float, bit split and merge sorted decoding, and blocks that
-store several streams.
+store several streams. Automatic selection adds Zstandard, 64-bit integers
+and range packing.
 
 - ✨ **New**
   - The decoder reads Field LZ (standard transform 24) and the blocks Meta's
@@ -44,6 +45,18 @@ store several streams.
   - The decoder reads merge sorted (standard transform 43, from version 9),
     so frames of Meta's `ZL_Compressor_registerMergeSortedGraph` decode.
 - 🔧 **Improvements**
+  - `OpenZLGraph.auto` tries Zstandard on blocks of 256 bytes or more that
+    its other candidates shrink less than 16 times, and keeps it when it is
+    a sixteenth smaller. On integers of 16 to 64 bits it also tries
+    Zstandard after grouping bytes by position, after differences, or
+    both. Frames of logs, JSON, CSV and source code shrink by 34% to 40%,
+    of 5,000 sensor
+    records with `transpose` from 9,517 bytes to 4,558, and 10,000 doubles
+    from 27,373 bytes to 10,449. Such blocks encode and decode more slowly,
+    at Zstandard's speed.
+  - `OpenZLGraph.auto` reads blocks as 64-bit integers too, and bit packs
+    differences that lie in a narrow range away from zero as offsets from
+    the smallest one (standard transform 35).
   - A transform that takes no private header, such as a conversion, ZigZag
     or a split, ignores one as Meta's C library does, instead of rejecting
     the frame.

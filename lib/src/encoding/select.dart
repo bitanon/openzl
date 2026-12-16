@@ -11,6 +11,7 @@ import '../algorithms/zstd.dart';
 import '../core/format.dart';
 import '../core/writer.dart';
 import '../graph.dart';
+import 'backend.dart';
 import 'numeric.dart';
 import 'plan.dart';
 
@@ -21,7 +22,7 @@ Plan choosePlan(Uint8List src, OpenZLGraph graph, int width) {
     return Plan(src);
   }
   return switch (graph) {
-    OpenZLGraph.auto => _autoPlan(src),
+    OpenZLGraph.auto => _autoPlan(src, 8),
     OpenZLGraph.store => Plan(src),
     OpenZLGraph.bitpack => _bitpackPlan(src, scanBytes(src).$1),
     OpenZLGraph.delta32 => deltaPlan(src, 4)!,
@@ -31,8 +32,9 @@ Plan choosePlan(Uint8List src, OpenZLGraph graph, int width) {
   };
 }
 
-// Compares candidate sizes, headers included, and keeps the smallest.
-Plan _autoPlan(Uint8List src) {
+// Compares candidate sizes, headers included, and keeps the smallest, of
+// at most [maxNodes] nodes.
+Plan _autoPlan(Uint8List src, int maxNodes) {
   final n = src.length;
   final stored = Plan(src);
   if (n <= 8) {
@@ -57,8 +59,13 @@ Plan _autoPlan(Uint8List src) {
     }
   }
   if (n >= 32) {
-    for (final width in const [4, 2, 1]) {
-      if (n % width != 0) {
+    for (final width in const [4, 2, 1, 8]) {
+      // A plan that compresses 16 times leaves little for another width.
+      if (best.size * 16 <= n) {
+        break;
+      }
+      // Below 64 bytes, the headers of 8-byte deltas outweigh their gain.
+      if (n % width != 0 || (width == 8 && n < 64)) {
         continue;
       }
       final plan = numericPlan(src, width, min(budget, best.size));
@@ -67,7 +74,15 @@ Plan _autoPlan(Uint8List src) {
       }
     }
   }
-  return lz != null && lz.size < best.size ? lz : best;
+  if (lz != null && lz.size < best.size) {
+    best = lz;
+  }
+  // Zstandard, unless the cheaper plans already compress 16 times or to
+  // fewer bytes than its setup time is worth.
+  if (n >= zstdMinimum && best.size * 16 > n && best.size >= 128) {
+    best = zstdPlan(src, best.size, maxNodes) ?? best;
+  }
+  return best;
 }
 
 // Packs the bytes of [src] in as few bits as the largest needs.
@@ -76,9 +91,10 @@ Plan _bitpackPlan(Uint8List src, int bits) => Plan(pack(src, bits), [
     ]);
 
 // Groups the records of [width] bytes in [src] by byte position, then
-// stores the result with [_autoPlan].
+// stores the result with [_autoPlan], in the 5 nodes the 8 of a block
+// leave.
 Plan _recordPlan(Uint8List src, int width) {
-  final next = _autoPlan(transposeBytes(src, width));
+  final next = _autoPlan(transposeBytes(src, width), 5);
   return Plan(next.data, [
     ...next.nodes,
     (TransformId.fromStruct, varint(src.length ~/ width)),

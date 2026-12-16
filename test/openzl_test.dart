@@ -7,6 +7,8 @@ import 'dart:typed_data';
 
 import 'package:openzl/openzl.dart';
 import 'package:openzl/src/core/checksum.dart';
+import 'package:openzl/src/core/format.dart';
+import 'package:openzl/src/encoding/select.dart';
 import 'package:test/test.dart';
 
 import 'fixtures/openzl_vectors.dart';
@@ -312,6 +314,115 @@ void main() {
       final decoded = openzl.decode(encoded);
       encoded.fillRange(0, encoded.length, 0);
       expect(decoded, input);
+    });
+  });
+
+  group('Automatic plans', () {
+    // The transforms the automatic graph picks, in decoder order, for
+    // [input]; checks that it round-trips.
+    List<int> plan(Uint8List input) {
+      expect(openzl.decode(openzl.encode(input)), input);
+      return [
+        for (final (id, _) in choosePlan(input, OpenZLGraph.auto, 4).nodes) id,
+      ];
+    }
+
+    // On dart2js a whole double is an int, so the caller says which it is.
+    Uint8List words(int count, int width, num Function(int) value,
+        {bool float = false}) {
+      final out = Uint8List(count * width);
+      final view = ByteData.sublistView(out);
+      for (var i = 0; i < count; i++) {
+        final v = value(i);
+        switch ((width, float)) {
+          case (1, _):
+            out[i] = v.toInt();
+          case (4, false):
+            view.setUint32(4 * i, v.toInt(), Endian.little);
+          case (4, true):
+            view.setFloat32(4 * i, v.toDouble(), Endian.little);
+          case (_, true):
+            view.setFloat64(8 * i, v.toDouble(), Endian.little);
+          case (_, false):
+            // dart2js has no setInt64; values stay below 2^53.
+            final hi = (v / 4294967296).floor();
+            view.setUint32(8 * i, (v - hi * 4294967296).toInt(), Endian.little);
+            view.setInt32(8 * i + 4, hi, Endian.little);
+        }
+      }
+      return out;
+    }
+
+    const packed = [TransformId.delta, TransformId.toNum];
+    test('byte deltas of a symmetric range stay ZigZag', () {
+      final random = Random(1);
+      var x = 0;
+      final input = words(999, 1, (_) => x = (x + random.nextInt(7) - 3) & 255);
+      expect(
+          plan(input), [TransformId.packInts, TransformId.zigzag, ...packed]);
+    });
+    test('biased 32-bit deltas are range packed', () {
+      final random = Random(2);
+      var x = 0;
+      final input = words(1000, 4, (_) => x += 1000 + random.nextInt(100));
+      // The smallest delta, 1000, is subtracted.
+      final nodes = choosePlan(input, OpenZLGraph.auto, 4).nodes;
+      expect(nodes[1].$2, [4, 232, 3, 0, 0]);
+      expect(plan(input),
+          [TransformId.packInts, TransformId.rangePack, ...packed]);
+    });
+    test('64-bit deltas are range packed or a stride', () {
+      final random = Random(3);
+      var t = 1765880000000000;
+      final input = words(1000, 8, (_) => t += 1000000 + random.nextInt(50000));
+      final stride = words(1000, 8, (i) => i * -24);
+      expect(plan(input),
+          [TransformId.packInts, TransformId.rangePack, ...packed]);
+      expect(choosePlan(input, OpenZLGraph.auto, 4).nodes[1].$2[0], 8);
+      expect(plan(stride), [
+        TransformId.fromStruct,
+        TransformId.constantFixed,
+        TransformId.numToStruct,
+        ...packed,
+      ]);
+    });
+    test('text past the sample goes to Zstandard', () {
+      final random = Random(4);
+      const vocabulary = ['openzl ', 'frame ', 'graph ', 'block\n', 'lz4 '];
+      final text = StringBuffer();
+      while (text.length < 20000) {
+        text.write(vocabulary[random.nextInt(vocabulary.length)]);
+      }
+      expect(plan(Uint8List.fromList(text.toString().codeUnits)),
+          [TransformId.zstd]);
+    });
+    test('integers reshaped for Zstandard', () {
+      final random = Random(5);
+      var x = 20.0, y = 100.0;
+      const transposed = [
+        TransformId.zstd,
+        TransformId.fromStruct,
+        TransformId.transpose,
+      ];
+      const deltas = [TransformId.zigzag, ...packed];
+      // Few distinct codes.
+      final codes =
+          words(2000, 4, (_) => const [0, 0, 1, 3, 404][random.nextInt(5)]);
+      expect(plan(codes), [...transposed, TransformId.toStruct]);
+      // A float32 walk in steps of 0.01.
+      final floats = words(5000, 4, float: true, (_) {
+        x += (random.nextDouble() - 0.5) * 0.1;
+        return (x * 100).round() / 100;
+      });
+      expect(plan(floats), [TransformId.zstd, TransformId.fromNum, ...deltas]);
+      // A float64 walk.
+      final doubles = words(
+          2048,
+          8,
+          float: true,
+          (_) => y *= 1 + (random.nextDouble() - 0.5) * 0.002);
+      expect(
+          plan(doubles), [...transposed, TransformId.numToStruct, ...deltas]);
     });
   });
 }
