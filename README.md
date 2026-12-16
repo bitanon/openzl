@@ -656,6 +656,36 @@ flags, and it reads and writes hex. For example,
 `echo 616263 | build/reference 0 28 3` writes the stored frame for `abc`
 with both checksums. A graph of `-1` decodes a frame.
 
+## 📖 References
+
+This package is an independent Dart implementation of
+[Meta OpenZL](https://github.com/meta/openzl) ([openzl.org](https://openzl.org)),
+written from its sources at revision
+[eff3d2c8](https://github.com/meta/openzl/tree/eff3d2c8db854108e8b5b6ce178a41640740f3c9).
+It is not affiliated with or endorsed by Meta.
+
+- **Frame format:**
+  [`src/openzl/common/wire_format.h`](https://github.com/meta/openzl/blob/eff3d2c8db854108e8b5b6ce178a41640740f3c9/src/openzl/common/wire_format.h)
+  defines the frame and block headers, the format versions, the transform
+  IDs and the checksums.
+- **Transforms and graphs:**
+  [`src/openzl/codecs/decoder_registry.c`](https://github.com/meta/openzl/blob/eff3d2c8db854108e8b5b6ce178a41640740f3c9/src/openzl/codecs/decoder_registry.c)
+  registers each transform with the format versions that carry it, and the
+  codecs under
+  [`src/openzl/codecs/`](https://github.com/meta/openzl/tree/eff3d2c8db854108e8b5b6ce178a41640740f3c9/src/openzl/codecs)
+  give each one's header, streams and output.
+- **Entropy coding:** Huffman and FSE tables and streams follow
+  [Zstandard](https://github.com/facebook/zstd), as
+  [RFC 8878](https://www.rfc-editor.org/rfc/rfc8878) describes them, and
+  the LZ4 transform writes the
+  [LZ4 block format](https://github.com/lz4/lz4/blob/dev/doc/lz4_Block_format.md).
+- **Test oracle:** Meta's C library at the same revision writes the
+  reference frames and decodes this encoder's output; see
+  [testing](#-testing-and-reliability).
+
+Zstandard compression comes from [archive](https://pub.dev/packages/archive)
+and XXH3 from [hashlib](https://pub.dev/packages/hashlib).
+
 ## 📄 License
 
 BSD 3-Clause License. See the [LICENSE](LICENSE) file for details. Issues and
