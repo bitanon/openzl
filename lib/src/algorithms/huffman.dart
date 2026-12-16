@@ -16,7 +16,7 @@ Uint8List decodeHuffman(
 ) {
   final out = Uint8List(size);
   if (!four) {
-    _decode(table, BackwardBits(bits, 0, bits.length), out, 0, size);
+    _decode(table, bits, 0, bits.length, out, 0, size);
     return out;
   }
   final segment = (size + 3) >>> 2;
@@ -30,12 +30,13 @@ Uint8List decodeHuffman(
   if (starts[3] > bits.length) {
     throw const FormatException('Invalid Huffman streams');
   }
-  final streams = [
-    for (var i = 0; i < 4; i++) BackwardBits(bits, starts[i], starts[i + 1]),
-  ];
+  // Each stream must hold its 1 bit before any is decoded.
+  for (var i = 0; i < 4; i++) {
+    BackwardBits(bits, starts[i], starts[i + 1]);
+  }
   for (var i = 0; i < 4; i++) {
     final end = i == 3 ? size : (i + 1) * segment;
-    _decode(table, streams[i], out, i * segment, end);
+    _decode(table, bits, starts[i], starts[i + 1], out, i * segment, end);
   }
   return out;
 }
@@ -44,6 +45,13 @@ Uint8List decodeHuffman(
 /// one stream or, if [four], four. Each stream starts with its number of
 /// symbols and of bytes, as 32-bit little-endian integers. The [table]
 /// must be a wide one.
+//
+// Every index is in range, whatever [bits] holds: `codes[v]` and
+// `lengths[v]` as in [_decode]; `out[o + 1]`, o counting to twice the
+// symbols of the streams so far, checked to be at most [size]; and
+// `bits[q]` as in [_decode], within the stream's bytes, checked to lie in
+// [bits].
+@pragma('vm:unsafe:no-bounds-checks')
 Uint8List decodeHuffman16(
   HuffmanTable table,
   Uint8List bits,
@@ -51,6 +59,8 @@ Uint8List decodeHuffman16(
   bool four,
 ) {
   final out = Uint8List(2 * size);
+  final log = table.log, lengths = table.bits, mask = (1 << log) - 1;
+  final codes = table.symbols as Uint16List;
   var pos = 0, count = 0;
   for (var i = four ? 4 : 1; i > 0; i--) {
     if (bits.length - pos < 8) {
@@ -62,8 +72,26 @@ Uint8List decodeHuffman16(
       throw const FormatException('Invalid Huffman streams');
     }
     final r = BackwardBits(bits, pos, pos + length);
-    final log = table.log, codes = table.symbols, lengths = table.bits;
-    for (var o = 2 * count; o < 2 * (count + symbols); o += 2) {
+    var o = 2 * count;
+    final stop = 2 * (count + symbols);
+    // As in [_decode], from a window refilled to 24 bits, which holds one
+    // code of up to 20.
+    final left = r.left;
+    var q = pos + (left >>> 3) - 1, avail = left & 7;
+    var window = avail == 0 ? 0 : bits[q + 1] & ((1 << avail) - 1);
+    while (q >= pos + 2 && o < stop) {
+      while (avail < 24) {
+        window = (window & ((1 << avail) - 1)) << 8 | bits[q--];
+        avail += 8;
+      }
+      final v = (window >>> (avail - log)) & mask, symbol = codes[v];
+      out[o] = symbol;
+      out[o + 1] = symbol >>> 8;
+      o += 2;
+      avail -= lengths[v];
+    }
+    r.left = 8 * (q + 1 - pos) + avail;
+    for (; o < stop; o += 2) {
       final v = r.peek(log);
       final symbol = codes[v];
       out[o] = symbol;
@@ -85,20 +113,56 @@ Uint8List decodeHuffman16(
 int _le32(Uint8List data, int p) =>
     data[p] | data[p + 1] << 8 | data[p + 2] << 16 | data[p + 3] << 24;
 
-// Decodes bytes [start] to [end] of [out] from the stream [r], which must
-// end there.
+// Decodes bytes [start] to [end] of [out] from the stream in bytes [from]
+// to [to] of [data], which must end there; [table] is not wide.
+//
+// Every index is in range, whatever [data] holds:
+// - `symbols[v]` and `lengths[v]`: v has `log` bits, and the tables are
+//   `1 << log` long;
+// - `out[o]`: o counts from [start] to [end], at most the length of [out]
+//   for each caller;
+// - `data[q]`: [from] to [to] lie in [data], the window starts in byte
+//   `from + (left >>> 3)`, at most the last since left counts the bits
+//   below the 1 bit, and loads at most three bytes a pass, which runs while
+//   q is two bytes above [from].
+@pragma('vm:unsafe:no-bounds-checks')
 void _decode(
   HuffmanTable table,
-  BackwardBits r,
+  Uint8List data,
+  int from,
+  int to,
   Uint8List out,
   int start,
   int end,
 ) {
-  final log = table.log, symbols = table.symbols, bits = table.bits;
-  for (var o = start; o < end; o++) {
+  final log = table.log, lengths = table.bits, mask = (1 << log) - 1;
+  final symbols = table.symbols as Uint8List;
+  final r = BackwardBits(data, from, to);
+  var o = start;
+  // While three whole bytes remain below, the bits come from a window that
+  // holds the [avail] bits above byte [q], refilled a byte at a time to at
+  // least 24, what two codes of at most 12 bits read; below 2^31, it is
+  // exact on the web.
+  final left = r.left;
+  var q = from + (left >>> 3) - 1, avail = left & 7;
+  var window = avail == 0 ? 0 : data[q + 1] & ((1 << avail) - 1);
+  while (q >= from + 2 && o + 1 < end) {
+    while (avail < 24) {
+      window = (window & ((1 << avail) - 1)) << 8 | data[q--];
+      avail += 8;
+    }
+    var v = (window >>> (avail - log)) & mask;
+    out[o++] = symbols[v];
+    avail -= lengths[v];
+    v = (window >>> (avail - log)) & mask;
+    out[o++] = symbols[v];
+    avail -= lengths[v];
+  }
+  r.left = 8 * (q + 1 - from) + avail;
+  for (; o < end; o++) {
     final v = r.peek(log);
     out[o] = symbols[v];
-    r.left -= bits[v];
+    r.left -= lengths[v];
   }
   if (r.left != 0) {
     throw const FormatException('Invalid Huffman bitstream');

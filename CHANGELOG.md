@@ -83,9 +83,11 @@ store several streams. Automatic selection adds Zstandard, Huffman, FSE,
     1.3× to 2× faster and 1 KiB inputs 9% to 16% faster: candidate graphs
     are compared by size without being written. The encoded bytes are
     unchanged.
-  - On the x64 Dart VM (AOT), FSE decodes 2.2× to 3× faster: it reads
-    its bits a byte at a time into a window, two codes per refill, without
-    bounds checks. Frames of Meta's `ZL_GRAPH_FSE` benefit too.
+  - On the x64 Dart VM (AOT), FSE decodes 2.2× to 3× faster, Huffman
+    1.8× to 2.4× faster, and Huffman of 16-bit symbols 1.46× faster: they
+    read their bits a byte at a time into a window, without bounds checks.
+    Frames of Meta's `ZL_GRAPH_FSE` and `ZL_GRAPH_HUFFMAN` benefit too, and
+    1 MiB of 32-bit codes with `auto` decodes 23% faster.
 
 # 0.3.0
 

@@ -148,8 +148,9 @@ The Zstandard transform calls the `archive` package with
 `throwOnError: true`; without it, corrupt input decodes to whatever came
 out.
 
-The FSE coders in `algorithms/fse.dart` skip the Dart VM's bounds checks
-in ahead-of-time code (`@pragma('vm:unsafe:no-bounds-checks')`). A comment
+The FSE coders in `algorithms/fse.dart` and the Huffman decoders in
+`algorithms/huffman.dart` skip the Dart VM's bounds checks in
+ahead-of-time code (`@pragma('vm:unsafe:no-bounds-checks')`). A comment
 above each proves every index in range whatever the frame holds; a change
 to such a function must keep that proof true, and the tests run compiled
 too, with `dart test -p vm -c exe`.
