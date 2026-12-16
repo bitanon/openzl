@@ -22,6 +22,7 @@ final class OpenZLEncoder extends ByteConverter {
     this.graph = OpenZLGraph.auto,
     this.checksum = true,
     this.recordWidth = 4,
+    this.fields = const [4],
     this.level = 3,
     this.maxInputSize,
   }) : super(_checkLength);
@@ -29,6 +30,12 @@ final class OpenZLEncoder extends ByteConverter {
   /// Bytes per record for [OpenZLGraph.transpose], from 1 to 1 MiB.
   /// The input must contain a whole number of records.
   final int recordWidth;
+
+  /// Bytes per field of each record, in record order, for
+  /// [OpenZLGraph.fields]: 1 to 63 fields of 1 byte or more, in records of
+  /// at most 1 MiB. Defaults to one field of four bytes. The input must
+  /// contain a whole number of records.
+  final List<int> fields;
 
   /// The Zstandard compression level, from 1 to 22, for
   /// [OpenZLGraph.zstd] and the Zstandard candidates of [OpenZLGraph.auto]
@@ -71,7 +78,7 @@ final class OpenZLEncoder extends ByteConverter {
   }
 
   Uint8List _encodeBlock(Uint8List block, [List<int> header = const []]) {
-    final plan = choosePlan(block, graph, recordWidth, level);
+    final plan = choosePlan(block, graph, recordWidth, level, fields);
     return writeBlock(block, plan, checksum: checksum, frameHeader: header);
   }
 
@@ -84,15 +91,21 @@ final class OpenZLEncoder extends ByteConverter {
     if (graph == OpenZLGraph.delta32 && length % 4 != 0) {
       throw ArgumentError('delta32 requires a multiple of four bytes');
     }
-    if (graph != OpenZLGraph.transpose) {
+    var width = recordWidth;
+    if (graph == OpenZLGraph.fields) {
+      if (fields.isEmpty ||
+          fields.length > maxFields ||
+          fields.any((field) => field < 1 || field > blockSize)) {
+        throw ArgumentError('Expected 1 to 63 fields of 1 byte or more');
+      }
+      width = fields.fold(0, (sum, field) => sum + field);
+    } else if (graph != OpenZLGraph.transpose) {
       return blockSize;
     }
-    if (recordWidth < 1 ||
-        recordWidth > blockSize ||
-        length % recordWidth != 0) {
+    if (width < 1 || width > blockSize || length % width != 0) {
       throw ArgumentError('Expected whole records of 1 to 1048576 bytes');
     }
-    return blockSize - blockSize % recordWidth;
+    return blockSize - blockSize % width;
   }
 }
 

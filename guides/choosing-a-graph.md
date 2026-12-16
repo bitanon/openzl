@@ -1,7 +1,7 @@
 # Choosing a graph
 
 A graph is the recipe the encoder follows for each block. `OpenZLGraph`
-names the seven this package writes, and `OpenZLCodec(graph: ...)` picks
+names the eight this package writes, and `OpenZLCodec(graph: ...)` picks
 one. The choice changes only the encoder: `openzl.decode` reads every
 graph's frames.
 
@@ -12,6 +12,7 @@ graph's frames.
 | Unknown, mixed, or numbers stored as binary integers             | `auto`, the default                       |
 | Text, JSON, logs, or anything without fixed-width numbers        | `auto`, or `zstd` to skip the comparison  |
 | Fixed-width records: pixels, structs, rows of numeric fields     | `transpose` with `recordWidth`            |
+| Records whose fields you know: log entries, trades, table rows   | `fields` with the width of each field     |
 | Already compressed or encrypted bytes                            | `store`, or skip compression              |
 
 `bitpack`, `delta32`, `lz4` and `zstd` are single steps that `auto`
@@ -27,6 +28,7 @@ encoder to skip the comparison.
 | `bitpack`   | Stores each byte in as many bits as the largest byte of the block needs.                                                   |
 | `delta32`   | Reads 32-bit little-endian integers and bit packs the ZigZag-encoded differences. Takes a multiple of 4 bytes.            |
 | `transpose` | Groups the first byte of every record, then the second, and so on, then runs `auto` on the result, or on each group in a stream of its own. |
+| `fields`    | Splits each record into the fields you describe, then runs `auto` on each field in streams of its own.                     |
 | `lz4`       | Compresses each block with LZ4.                                                                                            |
 | `zstd`      | Compresses each block with Zstandard at `level`, 3 by default.                                                             |
 
@@ -67,13 +69,37 @@ final frame = rgb.encode(pixels); // pixels.length is a multiple of 3
 `recordWidth` is the size of one record in bytes, from 1 to 1,048,576, and
 defaults to 4. The input must hold whole records, or `encode` throws
 `ArgumentError`. In the showcase, a 128 by 128 RGB gradient of 49,152 bytes
-becomes a 953-byte frame, and 5,000 sensor records of 8 bytes go from
-40,000 bytes to 3,521. Standalone Zstandard writes 34,629 and 20,696 bytes
-for the same inputs. `auto` also groups records of 2, 4 or 8 bytes when
-their first 4 KiB suggest it; name `transpose` for other widths, such as
-these 3-byte pixels, or when you know the width.
+becomes a 953-byte frame, where standalone Zstandard writes 34,629 bytes.
+`auto` also groups records of 2, 4 or 8 bytes when their first 4 KiB
+suggest it; name `transpose` for other widths, such as these 3-byte pixels,
+or when you know the width.
 
-Even better than records are separate columns: see
+## Records of known fields: use fields
+
+When you know what a record holds, name the width of each field in bytes.
+`fields` cuts every record into its fields and compresses each field on
+its own with `auto`, so a counter becomes a constant step, a code of few
+values an index into them, and a time small differences:
+
+```dart
+// A 32-bit time, a 16-bit temperature and a 16-bit humidity
+const sensors = OpenZLCodec(graph: OpenZLGraph.fields, fields: [4, 2, 2]);
+final frame = sensors.encode(records); // records.length is a multiple of 8
+```
+
+`fields` takes 1 to 63 fields of 1 byte or more, in records of up to
+1,048,576 bytes, and defaults to one field of 4 bytes. In the showcase,
+5,000 sensor records of 8 bytes go from 40,000 bytes to 2,624 this way,
+against 3,521 with `transpose` and 20,696 with standalone Zstandard. On
+1 MiB of 16-byte log records, an ID, seconds, a code, flags and a float,
+`fields` writes 203 KiB where `transpose` writes 227 and `auto` 361.
+
+A field gains nothing on its own when its values follow values elsewhere
+in the record, or several records back: on readings of 100 sensors in
+turn, each close to the same sensor's reading 100 records earlier,
+`fields` wrote 5% more than `auto`. Measure on your data.
+
+Data kept as separate columns, one frame each, compresses as well: see
 [Shaping data for compression](shaping-data.md#columns-beat-records).
 
 ## Already compressed data: store
@@ -88,7 +114,7 @@ The best graph depends on your bytes. Try them all on a real sample:
 
 ```dart
 for (final graph in OpenZLGraph.values) {
-  final codec = OpenZLCodec(graph: graph, recordWidth: 8);
+  final codec = OpenZLCodec(graph: graph, recordWidth: 8, fields: [4, 2, 2]);
   try {
     print('${graph.name}: ${codec.encode(sample).length} bytes');
   } on ArgumentError catch (e) {
@@ -97,8 +123,8 @@ for (final graph in OpenZLGraph.values) {
 }
 ```
 
-`delta32` and `transpose` throw when the sample does not hold whole
-integers or records. For speed as well as size, see
+`delta32`, `transpose` and `fields` throw when the sample does not hold
+whole integers or records. For speed as well as size, see
 [Performance and platforms](performance-and-platforms.md).
 
 [All guides](README.md) · Next: [Shaping data for compression](shaping-data.md)

@@ -78,6 +78,26 @@ Future<void> main(List<String> args) async {
     }
     count++;
   }
+  // Records split by field: splitByStruct takes its count of inputs from
+  // the block. Fields of each width over two blocks, fields that share the
+  // transforms of a block or are stored, and a block planned whole.
+  for (final (widths, records) in [
+    ([4, 4, 2, 2, 4], 16384),
+    ([3, 1, 8, 5], 70000),
+    (List.filled(20, 4), 2048),
+    (List.filled(40, 1), 4096),
+    ([1, 2], 10),
+  ]) {
+    final data = _fields(widths, records, random);
+    final frame = OpenZLCodec(
+      graph: OpenZLGraph.fields,
+      fields: widths,
+    ).encode(data);
+    if (await reference(-1, 28, 0, _hex(frame)) != _hex(data)) {
+      throw StateError('Mismatch for fields of $widths bytes');
+    }
+    count++;
+  }
   print('Verified ${openzlVectors.length} C fixtures and $count Dart frames.');
 }
 
@@ -168,6 +188,29 @@ Uint8List _pattern(int k, int size, Random random) {
     }
   }
   return data;
+}
+
+// [count] records of fields of [widths] bytes: by turns a counter, codes
+// of four values, a time, letters and codes of 300 values.
+Uint8List _fields(List<int> widths, int count, Random random) {
+  final out = BytesBuilder();
+  final times = List.filled(widths.length, 0);
+  for (var i = 0; i < count; i++) {
+    for (var f = 0; f < widths.length; f++) {
+      times[f] += 1000 + random.nextInt(50);
+      final value = switch (f % 5) {
+        0 => i,
+        1 => const [0, 0, 1, 9][random.nextInt(4)],
+        2 => times[f],
+        3 => 'abcde'.codeUnitAt(random.nextInt(5)),
+        _ => random.nextInt(300) * 1000003,
+      };
+      for (var b = 0; b < widths[f]; b++) {
+        out.addByte(b < 4 ? value >>> (8 * b) & 255 : 0);
+      }
+    }
+  }
+  return out.takeBytes();
 }
 
 // A normally distributed number, by the Box-Muller transform.

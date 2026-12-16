@@ -41,6 +41,11 @@ where the two disagree.
 - **Wide values skip Zstandard's whole-block check** unless its sample
   promised the target: float32 weights went from 12-15 to 8.5-11 ms per
   MiB, with the same frames.
+- **Fields move a word at a time** in `splitFields` and `joinFields` when
+  the field's width and offset, the record size and the buffer's offset
+  are all multiples of 4 or 2: 0.77 to 0.30 ms per MiB both ways, which
+  took the `fields` graph's decoding of 16-byte records from 3.07 to
+  2.30 ms per MiB. Other layouts stay byte by byte, within noise.
 - **LZ4:** check both overlapping matches and long literal runs.
 - **Checksums:** keep the 32-bit extraction path of `hash32` on
   JavaScript.

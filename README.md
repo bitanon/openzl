@@ -40,7 +40,7 @@ OpenZL library or build step. Its only dependencies are
 
 |     | Feature                            | What you get                                                                                                                                                                                                         |
 | :-: | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 🧬  | **Format-aware graphs**            | Automatic selection weighs constants, bit packing, 8 to 64-bit delta pipelines, LZ4 and Zstandard for each 1 MiB block, and keeps the smallest, metadata included. Explicit graphs add record transposition. |
+| 🧬  | **Format-aware graphs**            | Automatic selection weighs constants, bit packing, 8 to 64-bit delta pipelines, LZ4 and Zstandard for each 1 MiB block, and keeps the smallest, metadata included. Explicit graphs add record transposition and records split by the fields you describe. |
 | 🤝  | **Interoperable with Meta OpenZL** | Checked in both directions against Meta's C library at a pinned revision: its frames decode here, and it decodes the frames written here. See [testing](#-testing-and-reliability).                                  |
 | 🛡️  | **Bounded decoding**               | Lengths are checked before anything is allocated, the output stays within `maxOutputSize`, transform work stays in proportion to the output, and corrupt or unsupported frames raise `FormatException`.              |
 | ✅  | **Checksummed**                    | XXH3 checksums of the header, each compressed block and the content are written by default, and always verified when a frame carries them.                                                                           |
@@ -197,6 +197,7 @@ the ones for their direction.
 const codec = OpenZLCodec(
   graph: OpenZLGraph.transpose, // see Supported graphs
   recordWidth: 3, // bytes per record, for transpose
+  fields: [4, 2, 2], // bytes per field of each record, for fields
   level: 9, // Zstandard level, 1 to 22: smaller and slower when higher
   checksum: false, // omit the XXH3 checksums
   maxOutputSize: 8 << 20, // decode at most 8 MiB
@@ -209,7 +210,8 @@ const codec = OpenZLCodec(
 Fixed-size records mix unlike bytes: a timestamp, then an ID, then a
 value. Grouping the bytes at each position of a record helps, each group
 then compressed automatically: `auto` tries records of 2, 4 and 8 bytes,
-and the `transpose` graph takes the width you name:
+and the `transpose` graph takes the width you name. Compressing each field
+on its own helps more: the `fields` graph takes the width of each field.
 
 ```dart
 // 1000 readings of 8 bytes: a 32-bit time, a 16-bit sensor ID and a
@@ -223,9 +225,9 @@ for (var i = 0; i < 1000; i++) {
 }
 final input = Uint8List.sublistView(records);
 
-const readings = OpenZLCodec(graph: OpenZLGraph.transpose, recordWidth: 8);
+const readings = OpenZLCodec(graph: OpenZLGraph.fields, fields: [4, 2, 2]);
 print(openzl.encode(input).length); // 273, auto
-print(readings.encode(input).length); // 475, transpose
+print(readings.encode(input).length); // 198, fields
 ```
 
 Any decoder reads the frame, since it records its own transforms. The
@@ -248,8 +250,9 @@ for (final graph in OpenZLGraph.values) {
 ```
 
 On the readings above, `auto` writes 273 bytes, as `transpose` does with
-its default `recordWidth` of 4; with `recordWidth: 8` it writes 475, and
-`zstd` 2,595.
+its default `recordWidth` of 4, and `zstd` 2,595. Named widths can do
+better or worse: `transpose` with `recordWidth: 8` writes 475, `fields`
+with its default of one 4-byte field 278, and with `fields: [4, 2, 2]` 198.
 
 ### Frames from outside
 
@@ -282,6 +285,7 @@ OpenZL records the transforms of each block in the frame, so
 | `bitpack`        | Uses only the bits needed for the largest byte in the block.                                                                                              |
 | `delta32`        | Treats each four bytes as a little-endian integer. Packs ZigZag-encoded differences.                                                                      |
 | `transpose`      | Groups corresponding bytes of fixed-width records, then applies automatic selection to all groups, or to each group in a stream of its own.              |
+| `fields`         | Splits fixed-width records into the fields `fields` describes, then applies automatic selection to each field in streams of its own.                      |
 | `lz4`            | Uses the standard LZ4 block transform.                                                                                                                    |
 | `zstd`           | Uses OpenZL's Zstandard transform at `level`, 3 by default.                                                                                               |
 
@@ -294,8 +298,11 @@ final frame = rgb.encode([12, 35, 70, 12, 36, 71, 12, 37, 72]);
 final pixels = openzl.decode(frame);
 ```
 
-Record widths range from 1 to 1,048,576 bytes and default to 4. Incomplete
-records or `delta32` words cause an `ArgumentError`. Automatic selection
+Record widths range from 1 to 1,048,576 bytes and default to 4. `fields`
+takes 1 to 63 fields of 1 byte or more, in records of up to 1,048,576
+bytes, and defaults to one field of four bytes; blocks too small to pay for
+a stream per field are compressed as `auto` would. Incomplete records or
+`delta32` words cause an `ArgumentError`. Automatic selection
 uses sampling to skip unlikely candidates. Explicit graphs can expand data.
 
 Automatic selection tries Huffman or FSE on blocks of at least 4 KiB and
@@ -394,10 +401,10 @@ pass.
   bytes, and the encoder reproduces 7 of them byte for byte.
 - **Both directions against the C library.** The
   [interoperability check](#interoperability-check) regenerates every
-  reference frame with the C library and has it decode 1067 frames from
+  reference frame with the C library and has it decode 1224 frames from
   this encoder: every graph, at eight sizes from empty to just over 1 MiB,
-  with 19 data patterns, and records of three widths split into a stream per
-  byte.
+  with 19 data patterns, records of three widths split into a stream per
+  byte, and records of five layouts split into a stream per field.
 - **Corruption is rejected.** Every truncation and every single-bit flip of
   the checksummed reference frames raises `FormatException`, and the
   rejection tests match each error message in full.
@@ -510,7 +517,7 @@ cc -I"$REF/include" -I"$REF/src" tool/reference.c "$REF/libopenzl.a" \
 dart run tool/check_reference.dart build/reference
 ```
 
-It prints `Verified 108 C fixtures and 1067 Dart frames.` The three
+It prints `Verified 108 C fixtures and 1224 Dart frames.` The three
 arguments to the C program select a graph, frame version and checksum
 flags, and it reads and writes hex. For example,
 `echo 616263 | build/reference 0 28 3` writes the stored frame for `abc`

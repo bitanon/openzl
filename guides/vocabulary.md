@@ -24,7 +24,7 @@ order.
 | **Output limit**        | `maxOutputSize`: the most bytes a frame may decode to, 256 MiB by default. Checked before anything is allocated.                                    |
 | **Plan**                | In the source, the encoder's description of one block: the stored streams and the transforms that restore it.                                       |
 | **Private header**      | The few bytes a transform keeps for itself, such as the count of a constant or the first value of a delta.                                          |
-| **Record**              | A fixed-size group of bytes that repeats, such as a 3-byte RGB pixel or a struct. `recordWidth` sets its size for `transpose`.                      |
+| **Record**              | A fixed-size group of bytes that repeats, such as a 3-byte RGB pixel or a struct. `recordWidth` sets its size for `transpose`, and `fields` the size of each of its fields for `fields`.                      |
 | **Reference library**   | Meta's OpenZL C library at the revision pinned in the README, the source of every expected frame in the tests.                                      |
 | **Selector**            | A number that picks a graph in the C test helper, `tool/reference.c`. Not part of the format.                                                       |
 | **Serial input**        | A frame's input as one plain run of bytes. OpenZL can also take several or typed inputs; openzl reads and writes serial only.                       |

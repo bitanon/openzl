@@ -40,7 +40,7 @@ So:
 - Keep `auto` when the data varies or you are not sure of its shape.
 - Name the graph when you know which one wins: `lz4` for text that must
   encode fast, `zstd` with a higher `level` for text that must be small,
-  `transpose` for records.
+  `transpose` for records, `fields` for records whose fields you know.
   [Choosing a graph](choosing-a-graph.md) shows how to measure each.
 - `zstd` is slow on data that is not text: 255 MiB/s encoding counters,
   against 1,339 for `auto`.

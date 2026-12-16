@@ -51,20 +51,30 @@ final hundredths = Int32List.fromList([
 ## Columns beat records
 
 `transpose` helps when data comes as records, but splitting the records
-into one array per field helps more. The 5,000 sensor records:
+into one array per field helps more, in separate frames or in one with the
+`fields` graph. The 5,000 sensor records:
 
 | Layout                                           |  Bytes | Frame bytes |
 | ------------------------------------------------ | -----: | ----------: |
 | Records, `auto`                                  | 40,000 |       3,705 |
 | Records, `transpose` with `recordWidth: 8`       | 40,000 |       3,705 |
 | Records, `zstd`                                  | 40,000 |      21,044 |
+| Records, `fields` with `fields: [4, 2, 2]`       | 40,000 |       2,627 |
 | Three columns, one `auto` frame each             | 40,000 | 47 + 1,551 + 1,049 = 2,647 |
 
 `transpose` groups the bytes by position and may store each position in a
 stream of its own, but it never reads a field as one number. Separate
 frames do: the times, 10 seconds apart, become a constant step, and the
 temperatures and humidities become small differences, whose low bytes
-`auto` codes with Huffman or FSE.
+`auto` codes with Huffman or FSE. The `fields` graph does the same in one
+frame, given the width of each field:
+
+```dart
+const sensors = OpenZLCodec(graph: OpenZLGraph.fields, fields: [4, 2, 2]);
+final frame = sensors.encode(records); // time, temperature, humidity
+```
+
+Separate frames suit data that already comes as columns:
 
 ```dart
 final frames = [

@@ -1,7 +1,7 @@
 // Copyright (c) 2026, Sudipto Chandra
 // All rights reserved. Check LICENSE file for details.
 
-import 'dart:math' show min;
+import 'dart:math' show max, min;
 import 'dart:typed_data';
 
 import '../algorithms/bitpack.dart';
@@ -9,6 +9,7 @@ import '../algorithms/lz4.dart';
 import '../algorithms/transpose.dart';
 import '../algorithms/zstd.dart';
 import '../core/format.dart';
+import '../core/limits.dart';
 import '../core/writer.dart';
 import '../graph.dart';
 import 'backend.dart';
@@ -18,18 +19,25 @@ import 'plan.dart';
 import 'tokens.dart';
 
 /// Chooses how to store [src], one block, with [graph]. [width] is the
-/// record width for [OpenZLGraph.transpose] and [level] the Zstandard
-/// level.
-Plan choosePlan(Uint8List src, OpenZLGraph graph, int width, [int level = 3]) {
+/// record width for [OpenZLGraph.transpose], [level] the Zstandard level
+/// and [fields] the widths of the fields for [OpenZLGraph.fields].
+Plan choosePlan(
+  Uint8List src,
+  OpenZLGraph graph,
+  int width, [
+  int level = 3,
+  List<int> fields = const [4],
+]) {
   if (src.isEmpty) {
     return Plan(src);
   }
   return switch (graph) {
-    OpenZLGraph.auto => _autoPlan(src, _maxNodes, level),
+    OpenZLGraph.auto => _autoPlan(src, _maxNodes, level, tokens: true),
     OpenZLGraph.store => Plan(src),
     OpenZLGraph.bitpack => _bitpackPlan(src, scanBytes(src).$1),
     OpenZLGraph.delta32 => deltaPlan(src, 4)!,
     OpenZLGraph.transpose => _recordPlan(src, width, level),
+    OpenZLGraph.fields => _fieldsPlan(src, fields, level),
     OpenZLGraph.lz4 => _lz4Plan(src),
     OpenZLGraph.zstd =>
       Plan(compressZstd(src, level), [(TransformId.zstd, const [])]),
@@ -40,6 +48,10 @@ Plan choosePlan(Uint8List src, OpenZLGraph graph, int width, [int level = 3]) {
 // library's at most 64.
 const _maxNodes = 64;
 
+/// The most fields a record may have: the split and a conversion for each
+/// field take a node.
+const maxFields = _maxNodes - 1;
+
 /// Plans one column of a block split by byte position, in at most
 /// [maxNodes] nodes, as the automatic graph does at Zstandard [level].
 Plan autoColumnPlan(Uint8List column, int maxNodes, int level) =>
@@ -47,12 +59,14 @@ Plan autoColumnPlan(Uint8List column, int maxNodes, int level) =>
 
 // Compares candidate sizes, headers included, and keeps the smallest, of
 // at most [maxNodes] nodes. Zstandard compresses at [level]. A [column] of
-// a split block is not split again.
+// a split block is not split again, and only a block or a field of one may
+// be tokenized, given [tokens].
 Plan _autoPlan(
   Uint8List src,
   int maxNodes,
   int level, {
   bool column = false,
+  bool tokens = false,
 }) {
   final n = src.length;
   final stored = Plan(src);
@@ -109,12 +123,15 @@ Plan _autoPlan(
     best = entropyPlan(src, byteCounts(src), target) ?? best;
   }
   // Integers that repeat few values: those values and an index into them
-  // for each integer. Only a whole block, which has every node free, is
-  // tokenized. It adds a pass and a stream to decode, so it must save a
-  // sixteenth over every other plan, Zstandard's below included.
-  Plan? tokens;
-  if (maxNodes == _maxNodes && n >= tokenizeMinimum && best.size * 16 > n) {
-    tokens = tokenPlan(
+  // for each integer. Their streams are not tokenized again. It adds a pass
+  // and a stream to decode, so it must save a sixteenth over every other
+  // plan, Zstandard's below included.
+  Plan? tokenized;
+  if (tokens &&
+      maxNodes >= tokenNodes &&
+      n >= tokenizeMinimum &&
+      best.size * 16 > n) {
+    tokenized = tokenPlan(
       src,
       best.size - (best.size >>> 4),
       maxNodes,
@@ -134,15 +151,16 @@ Plan _autoPlan(
       level,
       (data, nodes) => autoColumnPlan(data, nodes, level),
       integers: !column,
-      below: tokens == null ? null : tokens.size + tokens.size ~/ 15 + 1,
+      below:
+          tokenized == null ? null : tokenized.size + tokenized.size ~/ 15 + 1,
     );
     if (reshaped != null &&
-        (tokens == null ||
-            tokens.size >= reshaped.size - (reshaped.size >>> 4))) {
+        (tokenized == null ||
+            tokenized.size >= reshaped.size - (reshaped.size >>> 4))) {
       return reshaped;
     }
   }
-  return tokens ?? best;
+  return tokenized ?? best;
 }
 
 // Packs the bytes of [src] in as few bits as the largest needs.
@@ -176,6 +194,55 @@ Plan _recordPlan(Uint8List src, int width, int level) {
     min(8, (_maxNodes - 2) ~/ width),
   );
   return split != null && split.size < whole.size ? split : whole;
+}
+
+// Splits the records of [src] into fields of the [widths] given, each
+// stored in streams of its own as [_autoPlan] plans it. A block the split
+// would not make smaller than storing it, or whose decoding would spend
+// more than a frame of its size may, is planned whole.
+Plan _fieldsPlan(Uint8List src, List<int> widths, int level) {
+  final k = widths.length;
+  final size = widths.fold(0, (sum, width) => sum + width);
+  final fields = splitFields(src, widths, size);
+  // The split and the conversion of each field take k + 1 nodes, and the
+  // fields share the rest. Each is planned with all of them first; while
+  // they take too many, the field that takes the most is planned again in
+  // fewer, but not fewer than an equal share. Each pass takes a node or
+  // more from a field above its share, so the passes end.
+  final spare = _maxNodes - 1 - k, share = spare ~/ k;
+  Plan field(int f, int nodes) => nodes == 0
+      ? Plan(fields[f])
+      : _autoPlan(fields[f], nodes, level, tokens: true);
+  final plans = [for (var f = 0; f < k; f++) field(f, spare)];
+  var total = plans.fold(0, (sum, plan) => sum + plan.transforms);
+  while (total > spare) {
+    var most = 0;
+    for (var f = 1; f < k; f++) {
+      if (plans[f].transforms > plans[most].transforms) {
+        most = f;
+      }
+    }
+    final used = plans[most].transforms;
+    plans[most] = field(most, max(share, used - (total - spare)));
+    total += plans[most].transforms - used;
+  }
+  final split = Plan.join(
+    (TransformId.splitByStruct, const []),
+    [
+      for (var f = 0; f < k; f++)
+        plans[f].then([(TransformId.fromStruct, varint(widths[f]))]),
+    ],
+    const [],
+    widths,
+  );
+  // The work limit covers a whole frame. Every block but its last holds
+  // more than half of 1 MiB, so such a block leaves the frame's 64 KiB to
+  // the last one.
+  final n = src.length;
+  final limit = WorkBudget.limit(n) - (n > blockSize >>> 1 ? 64 << 10 : 0);
+  return split.size < Plan(src).size && split.work(n) <= limit
+      ? split
+      : _autoPlan(src, _maxNodes, level, tokens: true);
 }
 
 // Compresses [src] with LZ4.

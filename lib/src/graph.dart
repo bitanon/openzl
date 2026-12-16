@@ -1,6 +1,8 @@
 // Copyright (c) 2026, Sudipto Chandra
 // All rights reserved. Check LICENSE file for details.
 
+import 'encoder.dart' show OpenZLEncoder;
+
 /// A compression graph for each block of an OpenZL frame.
 ///
 /// {@category Graphs}
@@ -21,6 +23,10 @@ enum OpenZLGraph {
 
   /// Group corresponding bytes of fixed-width records, then use [auto].
   transpose,
+
+  /// Split fixed-width records into the fields that
+  /// [OpenZLEncoder.fields] gives, then use [auto] on each field.
+  fields,
 
   /// Compress each block using the standard OpenZL LZ4 transform.
   lz4,

@@ -9,6 +9,7 @@ import 'package:openzl/openzl.dart';
 import 'package:openzl/src/algorithms/fse.dart';
 import 'package:openzl/src/algorithms/huffman.dart';
 import 'package:openzl/src/algorithms/tokenize.dart';
+import 'package:openzl/src/algorithms/transpose.dart';
 import 'package:openzl/src/core/checksum.dart';
 import 'package:openzl/src/core/format.dart';
 import 'package:openzl/src/encoding/backend.dart';
@@ -189,7 +190,8 @@ void main() {
         ];
         for (final n in sizes) {
           if ((graph == OpenZLGraph.delta32 ||
-                  graph == OpenZLGraph.transpose) &&
+                  graph == OpenZLGraph.transpose ||
+                  graph == OpenZLGraph.fields) &&
               n % 4 != 0) {
             continue;
           }
@@ -628,6 +630,15 @@ void main() {
       final split = columnPlan(transposed, 32, deep, 1)!;
       expect(split.work(transposed.length), 33 * 4096 + 2 * transposed.length);
       expect(columnPlan(transposed, 32, deep, 8), isNull);
+      // Fields share the output as their widths share each record.
+      final fields = Plan.join(
+        (TransformId.splitByStruct, const []),
+        [deep(Uint8List(1), 1), deep(Uint8List(3), 1)],
+        const [],
+        const [1, 3],
+      );
+      expect(fields.work(400), (400 + 4096) + (100 + 4096) + (300 + 4096));
+      expect(fields.then(const []).widths, [1, 3]);
       // A Huffman plan also pays for its table and weights.
       final random = Random(10);
       final skewed = Uint8List.fromList([
@@ -794,6 +805,213 @@ void main() {
           );
         }
       }
+    });
+  });
+
+  group('Fields', () {
+    // [count] records of an id, seconds, a code, flags and a float.
+    Uint8List logRecords(int count, Random random) {
+      final view = ByteData(count * 16);
+      var seconds = 1765880000;
+      for (var i = 0; i < count; i++) {
+        seconds += random.nextInt(3);
+        view
+          ..setUint32(16 * i, i + 1, Endian.little)
+          ..setUint32(16 * i + 4, seconds, Endian.little)
+          ..setUint16(16 * i + 8,
+              const [1, 1, 1, 2, 2, 3, 7][random.nextInt(7)], Endian.little)
+          ..setUint16(
+              16 * i + 10, random.nextInt(10) == 0 ? 0x8001 : 1, Endian.little)
+          ..setFloat32(
+              16 * i + 12, 50 + random.nextDouble() * 10, Endian.little);
+      }
+      return view.buffer.asUint8List();
+    }
+
+    // [count] records of [widths.length] fields, each byte from [byte].
+    Uint8List fieldRecords(
+      int count,
+      List<int> widths,
+      int Function(int record, int field, int b) byte,
+    ) {
+      final out = <int>[];
+      for (var i = 0; i < count; i++) {
+        for (var f = 0; f < widths.length; f++) {
+          for (var b = 0; b < widths[f]; b++) {
+            out.add(byte(i, f, b) & 255);
+          }
+        }
+      }
+      return Uint8List.fromList(out);
+    }
+
+    test('fields are cut from records and joined back', () {
+      final records = Uint8List.fromList([1, 2, 3, 4, 5, 6, 7, 8]);
+      final fields = splitFields(records, [1, 3], 4);
+      expect(fields, [
+        [1, 5],
+        [2, 3, 4, 6, 7, 8],
+      ]);
+      expect(joinFields(fields, [1, 3], 2, 4), records);
+      // Words of 4 and 2 bytes, and bytes, from views at each alignment.
+      final random = Random(19);
+      for (final widths in const [
+        [4, 4, 2, 2, 4],
+        [2, 1, 1],
+        [8, 4],
+        [3, 1],
+      ]) {
+        final size = widths.reduce((a, b) => a + b);
+        final bytes = [for (var i = 0; i < 50 * size; i++) random.nextInt(256)];
+        for (var start = 0; start < 4; start++) {
+          final src = Uint8List(start + bytes.length)..setAll(start, bytes);
+          final view = Uint8List.sublistView(src, start);
+          final fields = splitFields(view, widths, size);
+          var offset = 0;
+          for (var f = 0; f < widths.length; f++) {
+            expect(fields[f], [
+              for (var r = 0; r < 50; r++)
+                ...bytes.sublist(
+                    r * size + offset, r * size + offset + widths[f]),
+            ]);
+            offset += widths[f];
+          }
+          final moved = [
+            for (final field in fields)
+              Uint8List.sublistView(
+                  Uint8List(start + field.length)..setAll(start, field), start),
+          ];
+          expect(joinFields(moved, widths, 50, size), bytes);
+        }
+      }
+    });
+    test('records split into a stream per field', () {
+      final input = logRecords(8192, Random(14));
+      const widths = [4, 4, 2, 2, 4];
+      const codec = OpenZLCodec(graph: OpenZLGraph.fields, fields: widths);
+      final frame = codec.encode(input);
+      expect(openzl.decode(frame), input);
+      // Each field planned on its own beats a stream per byte position.
+      expect(
+        frame.length,
+        lessThan(
+            const OpenZLCodec(graph: OpenZLGraph.transpose, recordWidth: 16)
+                .encode(input)
+                .length),
+      );
+      final chosen = choosePlan(input, OpenZLGraph.fields, 4, 3, widths);
+      expect(chosen.join?.$1, TransformId.splitByStruct);
+      // Each field becomes records of its width.
+      expect([for (final field in chosen.inputs) field.nodes.last.$1],
+          List.filled(5, TransformId.fromStruct));
+      expect([
+        for (final field in chosen.inputs) field.nodes.last.$2
+      ], [
+        [4],
+        [4],
+        [2],
+        [2],
+        [4],
+      ]);
+      // The ids count up by one: their first value and the stride.
+      expect(chosen.inputs.first.size, lessThan(64));
+      expect(chosen.transforms, lessThanOrEqualTo(64));
+    });
+    test('fields of any width, at any offset, over several blocks', () {
+      final random = Random(15);
+      const widths = [3, 1, 8, 5];
+      // 70,000 records of 17 bytes: a counter, a code, a time and text.
+      var time = 0;
+      final records = fieldRecords(70000, widths, (i, f, b) {
+        if (f == 2 && b == 0) {
+          time += 1000 + random.nextInt(50);
+        }
+        return switch (f) {
+          0 => i >>> (8 * b),
+          1 => const [0, 0, 1, 9][random.nextInt(4)],
+          2 => b < 4 ? time >>> (8 * b) : 0x17,
+          _ => 'abcde'.codeUnitAt(random.nextInt(5)),
+        };
+      });
+      final src = Uint8List(records.length + 3)..setAll(3, records);
+      final input = Uint8List.sublistView(src, 3);
+      for (final checksum in [true, false]) {
+        final codec = OpenZLCodec(
+          graph: OpenZLGraph.fields,
+          fields: widths,
+          checksum: checksum,
+        );
+        final frame = codec.encode(input);
+        expect(codec.decode(frame), input);
+        expect(
+          frame.length,
+          lessThan(OpenZLCodec(checksum: checksum).encode(input).length),
+        );
+      }
+    });
+    test('fields share the transforms of a block', () {
+      final random = Random(16);
+      // 20 walks of 32-bit integers, which alone would take 4 or more
+      // transforms each, more than the 43 left beside the split.
+      final walks = List.filled(20, 0);
+      final widths = List.filled(20, 4);
+      final input = fieldRecords(2048, widths, (i, f, b) {
+        if (b == 0) {
+          walks[f] += random.nextInt(201) - 100;
+        }
+        return walks[f] >>> (8 * b);
+      });
+      final codec = OpenZLCodec(graph: OpenZLGraph.fields, fields: widths);
+      expect(codec.decode(codec.encode(input)), input);
+      final chosen = choosePlan(input, OpenZLGraph.fields, 4, 3, widths);
+      expect(chosen.join?.$1, TransformId.splitByStruct);
+      expect(chosen.transforms, lessThanOrEqualTo(64));
+      // 40 constant fields: 23 transforms are left beside the split, so 17
+      // fields are stored.
+      final constants = List.filled(40, 1);
+      final same = fieldRecords(4096, constants, (i, f, b) => f);
+      final split = choosePlan(same, OpenZLGraph.fields, 4, 3, constants);
+      expect(split.transforms, 64);
+      expect(
+        [for (final field in split.inputs) field.nodes.length]..sort(),
+        [...List.filled(17, 1), ...List.filled(23, 2)],
+      );
+      final fields = OpenZLCodec(graph: OpenZLGraph.fields, fields: constants);
+      expect(fields.decode(fields.encode(same)), same);
+    });
+    test('a block the split does not pay for is planned whole', () {
+      // 32 random bytes take more split than stored.
+      final random = Random(17);
+      final noise = Uint8List.fromList(
+          [for (var i = 0; i < 32; i++) random.nextInt(256)]);
+      expect(
+        choosePlan(noise, OpenZLGraph.fields, 4, 3, const [1, 1, 1, 1]).size,
+        choosePlan(noise, OpenZLGraph.auto, 4).size,
+      );
+      // 31 constant fields of 100 bytes: their transforms would cost more
+      // than a frame of 3100 bytes may spend.
+      final widths = List.filled(31, 1);
+      final input = fieldRecords(100, widths, (i, f, b) => f);
+      final chosen = choosePlan(input, OpenZLGraph.fields, 4, 3, widths);
+      expect(chosen.join?.$1, isNot(TransformId.splitByStruct));
+      expect(chosen.size, choosePlan(input, OpenZLGraph.auto, 4).size);
+      final codec = OpenZLCodec(graph: OpenZLGraph.fields, fields: widths);
+      expect(codec.decode(codec.encode(input)), input);
+    });
+    test('a field of few values is tokenized', () {
+      final random = Random(18);
+      // 300 codes of 32 bits beside a counter.
+      var code = 0;
+      final input = fieldRecords(16384, const [4, 4], (i, f, b) {
+        if (f == 0 && b == 0) {
+          code = random.nextInt(300) * 1000003;
+        }
+        return (f == 0 ? code : i) >>> (8 * b);
+      });
+      final chosen = choosePlan(input, OpenZLGraph.fields, 4, 3, const [4, 4]);
+      expect(chosen.inputs.first.join?.$1, TransformId.tokenizeNumeric);
+      const codec = OpenZLCodec(graph: OpenZLGraph.fields, fields: [4, 4]);
+      expect(codec.decode(codec.encode(input)), input);
     });
   });
 

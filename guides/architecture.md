@@ -47,14 +47,14 @@ code that writes a frame header sits across from the code that reads it.
 `OpenZLEncoder.convert` in `encoder.dart` does four things:
 
 1. Checks the input: its length against `maxInputSize` and the 32-bit size
-   field, and that `delta32` gets whole words and `transpose` whole
-   records. `toBytes` in `converter.dart` copies a plain list and checks
+   field, and that `delta32` gets whole words and `transpose` and `fields`
+   whole records. `toBytes` in `converter.dart` copies a plain list and checks
    that each value is a byte; a `Uint8List` is used in place.
 2. Writes the frame header with `writeHeader` (`encoding/header.dart`):
    magic and version, flags, one serial input, the content size and the
    header checksum.
 3. Splits the input into blocks of 1 MiB, rounded down to whole records
-   for `transpose`, and for each block asks `choosePlan`
+   for `transpose` and `fields`, and for each block asks `choosePlan`
    (`encoding/select.dart`) how to store it.
 4. Writes each block with `writeBlock` (`encoding/block.dart`), with
    its content and block checksums, then a zero byte that ends the frame.
@@ -97,6 +97,16 @@ decoders. `Plan.work` bounds what a plan costs the decoder's
 `WorkBudget`, and a split that would pass it is dropped. The 64-bit
 differences live in `delta64.dart`, which hands them to `delta64_web.dart`
 on dart2js, where an `int` holds only 53 bits exactly.
+
+The `fields` graph cuts each block into a stream per field with
+`splitFields` in `algorithms/transpose.dart`, plans each field with
+`_autoPlan`, tokens included, and joins them with split by struct. The 64
+nodes of a block are shared: the split and each field's conversion take
+one, every field is first planned with all the rest, and while the fields
+take too many, the one that takes the most is planned again in fewer, but
+not in fewer than an equal share. A block that the split would not make
+smaller than storing it, or that would pass the `WorkBudget`, is planned
+as `auto` plans it.
 
 ## Reading a frame
 

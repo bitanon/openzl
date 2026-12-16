@@ -22,12 +22,18 @@ final class Plan {
   /// A plan that stores [data] after the transforms in [nodes].
   Plan(this.data, [this.nodes = const []])
       : join = null,
-        inputs = const [];
+        inputs = const [],
+        widths = null;
 
   /// A plan whose transform [join] reads the streams [inputs] leave, in the
-  /// order its decoder takes them, then runs [nodes].
-  Plan.join(PlanNode this.join, this.inputs, [this.nodes = const []])
-      : data = _none;
+  /// order its decoder takes them, then runs [nodes]. The streams share its
+  /// output equally, or as [widths] share each record.
+  Plan.join(
+    PlanNode this.join,
+    this.inputs, [
+    this.nodes = const [],
+    this.widths,
+  ]) : data = _none;
 
   static final _none = Uint8List(0);
 
@@ -44,10 +50,20 @@ final class Plan {
   /// them.
   final List<PlanNode> nodes;
 
+  /// The bytes of each record that the stream of each of [inputs] holds,
+  /// or null if they hold equal shares.
+  final List<int>? widths;
+
   /// This plan followed by [more] transforms.
   Plan then(List<PlanNode> more) => join == null
       ? Plan(data, [...nodes, ...more])
-      : Plan.join(join!, inputs, [...nodes, ...more]);
+      : Plan.join(join!, inputs, [...nodes, ...more], widths);
+
+  /// The transforms of this plan and of its inputs.
+  late final int transforms = nodes.length +
+      (join == null
+          ? 0
+          : inputs.fold(1, (count, input) => count + input.transforms));
 
   /// The bytes of the block before its stored streams: the graph, their
   /// sizes and the private headers.
@@ -81,10 +97,16 @@ final class Plan {
         // At most 256 counts of two bytes.
         work += inputs.first.work(512);
       } else {
-        // The columns of a split share its output.
-        final share = length ~/ inputs.length;
-        for (final input in inputs) {
-          work += input.work(share);
+        // The columns of a split share its output, each a byte of every
+        // record unless [widths] says otherwise.
+        final widths = this.widths;
+        final record = widths?.fold(0, (sum, width) => sum + width);
+        for (var i = 0; i < inputs.length; i++) {
+          work += inputs[i].work(
+            widths == null
+                ? length ~/ inputs.length
+                : length ~/ record! * widths[i],
+          );
         }
       }
     }

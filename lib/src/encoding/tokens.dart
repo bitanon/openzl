@@ -25,6 +25,10 @@ const _sampleSize = 8192;
 // integers.
 const _alphabetNodes = 8;
 
+/// The fewest nodes a tokenized stream takes room in: the alphabet's, the
+/// four conversions and five for the indices, as their numeric plans take.
+const tokenNodes = _alphabetNodes + 4 + 5;
+
 /// Tokenizes the integers of [src]: their distinct values, sorted, and the
 /// index of each among them, each stream as [plans] plans it, if that
 /// takes fewer than [budget] bytes in at most [maxNodes] nodes.

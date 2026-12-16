@@ -33,7 +33,7 @@ void main() {
   compare(
     'sensor records',
     records.buffer.asUint8List(),
-    const OpenZLCodec(graph: OpenZLGraph.transpose, recordWidth: 8),
+    const OpenZLCodec(graph: OpenZLGraph.fields, fields: [4, 2, 2]),
   );
 
   // A 128 x 128 RGB gradient, three bytes per pixel

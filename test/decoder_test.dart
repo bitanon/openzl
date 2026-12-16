@@ -1493,6 +1493,34 @@ void main() {
           ),
         );
       }
+      // Fields: none, 64, a field of no bytes or of more than a block.
+      for (final fields in [
+        <int>[],
+        List.filled(64, 1),
+        [2, 0, 2],
+        [1048577],
+      ]) {
+        expect(
+          () => OpenZLEncoder(graph: OpenZLGraph.fields, fields: fields)
+              .convert([1, 2]),
+          throwsWith<ArgumentError>(
+            'Invalid argument(s): Expected 1 to 63 fields of 1 byte or more',
+          ),
+        );
+      }
+      // Records of three bytes, a partial one, or past a block.
+      for (final fields in [
+        [1, 2],
+        [524288, 524289],
+      ]) {
+        expect(
+          () => OpenZLCodec(graph: OpenZLGraph.fields, fields: fields)
+              .encode([1, 2, 3, 4]),
+          throwsWith<ArgumentError>(
+            'Invalid argument(s): Expected whole records of 1 to 1048576 bytes',
+          ),
+        );
+      }
       for (final level in [0, 23]) {
         expect(
           () => OpenZLCodec(level: level).encode([1, 2]),

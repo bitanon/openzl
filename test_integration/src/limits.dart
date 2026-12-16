@@ -62,6 +62,17 @@ Future<void> limitsApi() async {
       recordWidth: 3,
     ).encode([1, 2]),
   );
+  checkThrows<ArgumentError>(
+    'incomplete record of fields',
+    () => const OpenZLCodec(
+      graph: OpenZLGraph.fields,
+      fields: [1, 2],
+    ).encode([1, 2]),
+  );
+  checkThrows<ArgumentError>(
+    'no fields',
+    () => const OpenZLCodec(graph: OpenZLGraph.fields, fields: []).encode([1]),
+  );
   checkThrows<ArgumentError>('not a byte', () => openzl.encode([256]));
   checkThrows<ArgumentError>(
     'negative limit',
