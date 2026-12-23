@@ -13,6 +13,8 @@ topics:
   - binary
 
 screenshots:
+  - description: The OpenZL logo, a pink Z with its diagonal pressed to an amber dot.
+    path: brand/icon.png
   - description: OpenZL on eight kinds of data, its ratio against the best
       other codec and its frame size and speed against Zstandard, as GitHub
       shows BENCHMARK.md.
