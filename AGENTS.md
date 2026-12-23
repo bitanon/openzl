@@ -133,6 +133,10 @@ Each shared skill reads this repository's notes in
   `benchmark.png`, BENCHMARK.md's opening "At a glance" section as GitHub
   shows it. Capture them again when that output or BENCHMARK.md changes.
   pana checks them with the WebP tools, which its CI job installs.
+- `brand/`: the logo, its small and light-page versions, and `social.png`,
+  the preview picture of links to the repository (uploaded by hand in the
+  repository settings). `brand/README.md` says which file is for what. The
+  README shows `brand/icon.png` by its full URL, since pub.dev needs one.
 
 ## Hard rules
 
