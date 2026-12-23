@@ -1,4 +1,7 @@
-<h1 align="center">OpenZL</h1>
+<h1 align="center">
+  <img src="https://raw.githubusercontent.com/bitanon/openzl/main/brand/icon.png" width="128" alt="The OpenZL logo: a pink Z whose diagonal is pressed down to an amber dot"><br>
+  OpenZL
+</h1>
 
 <p align="center">
   <b>Pure Dart OpenZL compression for bytes and structured binary data.</b>
@@ -18,7 +21,13 @@
 </p>
 
 <p align="center">
-  Guides and API reference: <a href="https://bitanon.dev/openzl/"><b>bitanon.dev/openzl</b></a>
+  <b>
+    <a href="https://bitanon.dev/openzl/">Website</a> &nbsp;|&nbsp;
+    <a href="https://bitanon.dev/openzl/guides/">Guides</a> &nbsp;|&nbsp;
+    <a href="https://bitanon.dev/openzl/benchmarks/">Benchmarks</a> &nbsp;|&nbsp;
+    <a href="https://bitanon.dev/openzl/api/">API</a> &nbsp;|&nbsp;
+    <a href="https://bitanon.dev/openzl/changelog/">Changelog</a>
+  </b>
 </p>
 
 <p align="center">
