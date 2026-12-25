@@ -14,8 +14,8 @@ the chosen transforms, so it is as fast as that graph alone.
 | 1 MiB of        | `auto` encode / decode | Fastest explicit graph            |
 | --------------- | ---------------------: | --------------------------------- |
 | Text            |    694 / 3,148 MiB/s   | `lz4`: 1,101 / 3,228 MiB/s        |
-| Counters        |  1,339 / 1,500 MiB/s   | `store`: 1,592 / 2,255 MiB/s      |
-| Random bytes    |    806 / 2,219 MiB/s   | `store`: 1,618 / 2,213 MiB/s      |
+| Counters        |  1,212 / 1,398 MiB/s   | `store`: 1,582 / 2,184 MiB/s      |
+| Random bytes    |    685 / 2,152 MiB/s   | `store`: 1,450 / 2,156 MiB/s      |
 
 On text, `auto` picks LZ4 after it has tried the other candidates, so
 asking for `lz4` gives the same frame in less time. On counters, `auto`
@@ -42,8 +42,8 @@ So:
   encode fast, `zstd` with a higher `level` for text that must be small,
   `transpose` for records, `fields` for records whose fields you know.
   [Choosing a graph](choosing-a-graph.md) shows how to measure each.
-- `zstd` is slow on data that is not text: 255 MiB/s encoding counters,
-  against 1,339 for `auto`.
+- `zstd` is slow on data that is not text: 259 MiB/s encoding counters,
+  against 1,212 for `auto`.
 
 ## Compression level
 
