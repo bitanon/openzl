@@ -460,6 +460,63 @@ void main() {
       ];
       expect(sizes[1], lessThan(sizes[0]));
     });
+    test('above level 3 a split need not win its sample by a sixteenth', () {
+      // Codes of 300 values. At level 12, Zstandard comes close to splitting
+      // their indices on the first 16 KiB, but not on the whole block.
+      final random = Random(1);
+      final values = [
+        for (var i = 0; i < 300; i++) random.nextInt(0x100000000)
+      ];
+      final codes = words(16384, 4, (_) => values[random.nextInt(300)]);
+      final chosen = choosePlan(codes, OpenZLGraph.auto, 4, 12);
+      expect(chosen.size, choosePlan(codes, OpenZLGraph.auto, 4).size);
+      expect(openzl.decode(const OpenZLCodec(level: 12).encode(codes)), codes);
+    });
+    test('above level 3 tokens win by any lead', () {
+      // Lines of numbers, one in 20 of them again: Zstandard takes a
+      // fifteenth more than the tokens at level 6.
+      final random = Random(3), rows = <String>[], text = StringBuffer();
+      var time = 1781000000;
+      while (text.length < 40000) {
+        if (rows.isNotEmpty && random.nextInt(100) < 5) {
+          rows.add(rows[random.nextInt(rows.length)]);
+        } else {
+          time += random.nextInt(9);
+          final tenths = random.nextInt(900);
+          rows.add('${rows.length},$time,${tenths ~/ 10}.${tenths % 10}\n');
+        }
+        text.write(rows.last);
+      }
+      final input = Uint8List.fromList(text.toString().codeUnits);
+      final chosen = choosePlan(input, OpenZLGraph.auto, 4, 6);
+      expect(chosen.join?.$1, TransformId.tokenizeNumeric);
+      expect(chosen.size,
+          lessThan(choosePlan(input, OpenZLGraph.zstd, 4, 6).size));
+      expect(openzl.decode(const OpenZLCodec(level: 6).encode(input)), input);
+    });
+    test('Zstandard may lose to tokens on its sample and win the block', () {
+      // Words of three-byte letters, which come back far apart: a quarter
+      // less than tokens on the whole block.
+      final random = Random(1), out = BytesBuilder();
+      final vocabulary = [
+        for (var i = 0; i < 1000; i++)
+          [
+            for (var k = 2 + random.nextInt(6); k > 0; k--) ...[
+              0xe0,
+              0xa4 + random.nextInt(2),
+              0x80 + random.nextInt(32)
+            ],
+            32,
+          ]
+      ];
+      while (out.length < 80000) {
+        out.add(vocabulary[random.nextInt(1000)]);
+      }
+      final input = out.takeBytes();
+      final chosen = choosePlan(input, OpenZLGraph.auto, 4, 6);
+      expect(chosen.join, isNull);
+      expect(chosen.nodes.single.$1, TransformId.zstd);
+    });
     test('integers reshaped for Zstandard or split', () {
       final random = Random(5);
       var x = 20.0, y = 100.0;

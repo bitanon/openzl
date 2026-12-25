@@ -74,6 +74,13 @@ where the two disagree.
   is right). Count in locals, as `splitPlan` does, and compare the frames
   of `dart run` with those of an exe after changing how blocks are planned:
   unit tests run in the JIT only.
+- **Margins only up to `fastLevel`:** a margin that favors the faster of two
+  close plans lets a higher level write a larger frame, once Zstandard
+  comes within it: float32 readings grew 14% at level 12, 32-bit codes 5%
+  at level 9. After changing a margin, compare every level with level 3.
+  What still grows (up to 2.5%) is the Zstandard encoder's own output.
+  Tighten only the final comparison, not what the sample must promise:
+  that ruled out a plan 18% smaller on the whole block.
 - **Guide sizes move with the encoder:** recompute every size the guides
   and the showcase quote after a change to `auto`.
 - **LZ4:** check both overlapping matches and long literal runs.

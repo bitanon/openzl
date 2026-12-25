@@ -24,6 +24,10 @@ of their fields separately, and writes smaller frames of images and sound.
     integers takes 256 KiB instead of 359, of 20 sensors 265 instead of 547,
     and small blocks of many fields shrink too. openzl 0.4.0 and Meta's C
     library decode them.
+  - Above `level` 3, the default, `auto`, `transpose` and `fields` keep the
+    smaller of two plans that come close, so a higher level seldom writes a
+    larger frame: 1 MiB of float32 readings took 14% more at level 12 than
+    at 3, and of 32-bit codes 5% more at level 9; both now take the same.
 - ⚡ **Performance**
   - On the x64 Dart VM (AOT), `auto` encodes 1 MiB of such records faster:
     about 1.4x for the log records, 1.7x for the trades and 1.6x for the
@@ -40,6 +44,9 @@ of their fields separately, and writes smaller frames of images and sound.
     2.5x and those of 20 sensors 1.8x faster, but the sensors take 2.8x as
     long to decode. `fields` takes up to 2.6x as long to encode small blocks
     of 20 fields or more, some of which end no smaller.
+  - Above level 3, comparing close plans makes `auto` take up to 1.4x as
+    long to encode records, integers and photos; text and most files take
+    the same.
 
 # 0.4.0
 

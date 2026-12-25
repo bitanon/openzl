@@ -16,6 +16,10 @@ import 'plan.dart';
 /// Blocks below this size skip Zstandard, whose setup outweighs its gain.
 const zstdMinimum = 256;
 
+/// The default level, up to which speed counts beside size where Zstandard
+/// comes close to another plan. Above it, the smaller plan wins.
+const fastLevel = 3;
+
 // Blocks below this size try Zstandard on the bytes only.
 const _numericMinimum = 4096;
 
@@ -56,8 +60,9 @@ enum _Chain {
 /// floats, are tried only as columns of their bytes, of the width that
 /// [columnWidth] finds. A block larger than the sample is compressed in
 /// full with the chain that does best on its start, a split only if it
-/// does better by a sixteenth, and then with the best chain for Zstandard
-/// too: Zstandard finds more repeats in a whole block than in its start.
+/// does better by a sixteenth, or at all above [fastLevel], and then with
+/// the best chain for Zstandard too: Zstandard finds more repeats in a
+/// whole block than in its start.
 Plan? reshapePlan(
   Uint8List src,
   int best,
@@ -112,8 +117,9 @@ Plan? reshapePlan(
     }
   }
   // A split must win a sample by a sixteenth: Zstandard finds more repeats
-  // in a whole block than in its start.
-  final margin = whole ? 0 : zstd.size ~/ 16;
+  // in a whole block than in its start. Above [fastLevel] any lead will do,
+  // since both then run on the whole block.
+  final margin = whole || level > fastLevel ? 0 : zstd.size ~/ 16;
   final splits = split != null && split.size < zstd.size - margin;
   final top = splits ? split : zstd;
   if (whole) {

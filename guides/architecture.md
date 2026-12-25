@@ -96,7 +96,11 @@ split winning only by a sixteenth, and each is kept only if it saves a
 sixteenth; tokens are kept only if they save a sixteenth over the result.
 Planned first, tokens also bound the sample: a chain that does not
 promise less than 16/15 of their size is not run on the whole block,
-which spares the costliest step when tokens win. The coders live
+which spares the costliest step when tokens win. Above level 3 size
+decides alone between these: a split that wins the sample by any lead is
+compared with Zstandard on the whole block, and tokens lose only to a
+plan no larger. Otherwise a higher level could write a larger frame, once
+Zstandard came close enough to replace a smaller plan. The coders live
 in `algorithms/huffman.dart` and `algorithms/fse.dart`, beside their
 decoders. `Plan.work` bounds what a plan costs the decoder's
 `WorkBudget`, and a split that would pass it is dropped. The 64-bit

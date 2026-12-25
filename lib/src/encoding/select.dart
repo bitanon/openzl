@@ -164,7 +164,8 @@ Plan _autoPlan(
   // fewer bytes than its setup time is worth. Beside tokens it wins only if
   // they do not save a sixteenth over it, so only a plan of at most 16/15
   // of their size counts: a tighter bound, which its sample must promise
-  // before the whole block is compressed.
+  // before the whole block is compressed. Above [fastLevel] it wins only if
+  // it is no larger, which the sample need not promise.
   if (n >= zstdMinimum && best.size * 16 > n && best.size >= 128) {
     final reshaped = reshapePlan(
       src,
@@ -176,10 +177,11 @@ Plan _autoPlan(
       below:
           tokenized == null ? null : tokenized.size + tokenized.size ~/ 15 + 1,
     );
-    if (reshaped != null &&
-        (tokenized == null ||
-            tokenized.size >= reshaped.size - (reshaped.size >>> 4))) {
-      return reshaped;
+    if (reshaped != null) {
+      final margin = level > fastLevel ? 0 : reshaped.size >>> 4;
+      if (tokenized == null || tokenized.size >= reshaped.size - margin) {
+        return reshaped;
+      }
     }
   }
   return tokenized ?? best;

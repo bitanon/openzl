@@ -64,8 +64,10 @@ to 113 KiB at every level, and 1.3, 1.6 and 5.4 times as long to encode
 at levels 6, 9 and 19. Integers that `auto` stores as bit-packed
 differences, such as counters, come out the same at every level, but
 still take up to three times longer to encode at level 19, since `auto`
-tries Zstandard on a sample first. Raise the level for data you write
-once and read often; keep the default when encoding speed matters.
+tries Zstandard on a sample first. Up to level 3, `auto` weighs speed
+against size when two candidates come close; above it, the smaller one
+wins. Raise the level for data you write once and read often; keep the
+default when encoding speed matters.
 
 ## Small inputs
 
