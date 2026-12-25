@@ -1,12 +1,12 @@
 // Copyright (c) 2026, Sudipto Chandra
 // All rights reserved. Check LICENSE file for details.
 
-import 'dart:math' show max, min;
+import 'dart:math' show min;
 import 'dart:typed_data';
 
 import '../algorithms/bitpack.dart';
 import '../algorithms/lz4.dart';
-import '../algorithms/transpose.dart';
+import '../algorithms/transpose.dart' show transposeBytes;
 import '../algorithms/zstd.dart';
 import '../core/format.dart';
 import '../core/limits.dart';
@@ -14,6 +14,7 @@ import '../core/writer.dart';
 import '../graph.dart';
 import 'backend.dart';
 import 'entropy.dart';
+import 'fields.dart';
 import 'numeric.dart';
 import 'plan.dart';
 import 'records.dart';
@@ -37,8 +38,7 @@ Plan choosePlan(
         src,
         _maxNodes,
         (data) => _autoPlan(data, _maxNodes, level, tokens: true),
-        (records, fields, maxNodes) =>
-            _splitPlan(records, fields, level, maxNodes),
+        _fieldPlanner(level),
       ),
     OpenZLGraph.store => Plan(src),
     OpenZLGraph.bitpack => _bitpackPlan(src, scanBytes(src).$1),
@@ -51,8 +51,8 @@ Plan choosePlan(
   };
 }
 
-// The most transforms this encoder writes in a block. Decoders, this
-// library's and Meta's, take up to 19,999.
+// The most transforms of a block, but for one split into fields whose
+// decoding stays within the work limit: see [splitPlan].
 const _maxNodes = 64;
 
 /// The most fields a record may have: the split and a conversion for each
@@ -220,54 +220,24 @@ Plan _recordPlan(Uint8List src, int width, int level) {
 
 // Splits the records of [src] into fields of the [widths] given. A block
 // the split would not make smaller than storing it, or whose decoding
-// would spend more than a frame of its size may, is planned whole.
+// would spend more than a frame of its size may, is planned whole, and so
+// is one that is smaller whole than with fields short of transforms.
 Plan _fieldsPlan(Uint8List src, List<int> widths, int level) {
-  final split = _splitPlan(src, widths, level, _maxNodes), n = src.length;
-  return split.size < Plan(src).size &&
-          split.work(n) <= WorkBudget.blockLimit(n)
-      ? split
-      : _autoPlan(src, _maxNodes, level, tokens: true);
+  final n = src.length, limit = WorkBudget.blockLimit(n);
+  final (plan: split, :short) =
+      splitPlan(src, widths, _maxNodes, limit, _fieldPlanner(level));
+  final pays = split.size < Plan(src).size && split.work(n) <= limit;
+  if (pays && !short) {
+    return split;
+  }
+  final whole = _autoPlan(src, _maxNodes, level, tokens: true);
+  return pays && split.size < whole.size ? split : whole;
 }
 
-// Splits the records of [src] into fields of the [widths] given, each
-// stored in streams of its own as [_autoPlan] plans it, in at most
-// [maxNodes] nodes: one for the split and one or more for each field.
-Plan _splitPlan(Uint8List src, List<int> widths, int level, int maxNodes) {
-  final k = widths.length;
-  final size = widths.fold(0, (sum, width) => sum + width);
-  final fields = splitFields(src, widths, size);
-  // The split and the conversion of each field take k + 1 nodes, and the
-  // fields share the rest. Each is planned with all of them first; while
-  // they take too many, the field that takes the most is planned again in
-  // fewer, but not fewer than an equal share. Each pass takes a node or
-  // more from a field above its share, so the passes end.
-  final spare = maxNodes - 1 - k, share = spare ~/ k;
-  Plan field(int f, int nodes) => nodes == 0
-      ? Plan(fields[f])
-      : _autoPlan(fields[f], nodes, level, tokens: true, wide: widths[f] > 1);
-  final plans = [for (var f = 0; f < k; f++) field(f, spare)];
-  var total = plans.fold(0, (sum, plan) => sum + plan.transforms);
-  while (total > spare) {
-    var most = 0;
-    for (var f = 1; f < k; f++) {
-      if (plans[f].transforms > plans[most].transforms) {
-        most = f;
-      }
-    }
-    final used = plans[most].transforms;
-    plans[most] = field(most, max(share, used - (total - spare)));
-    total += plans[most].transforms - used;
-  }
-  return Plan.join(
-    (TransformId.splitByStruct, const []),
-    [
-      for (var f = 0; f < k; f++)
-        plans[f].then([(TransformId.fromStruct, varint(widths[f]))]),
-    ],
-    const [],
-    widths,
-  );
-}
+// Plans the fields of a record as the automatic graph does at Zstandard
+// [level], tokens included.
+FieldPlanner _fieldPlanner(int level) => (field, maxNodes, wide) =>
+    _autoPlan(field, maxNodes, level, tokens: true, wide: wide);
 
 // Compresses [src] with LZ4.
 Plan _lz4Plan(Uint8List src) =>

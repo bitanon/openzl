@@ -19,6 +19,11 @@ of their fields separately, and writes smaller frames of images and sound.
     ones by 17% to 24%, 8-bit sound by 10% and many 16-bit WAV files by 2%
     to 28%; an occasional file grows by up to 2%. The same decoders read
     these blocks.
+  - Records of many fields take as many transforms as their fields need, up
+    to 1,024 a block instead of 64. With `fields`, 1 MiB of records of 16
+    integers takes 256 KiB instead of 359, of 20 sensors 265 instead of 547,
+    and small blocks of many fields shrink too. openzl 0.4.0 and Meta's C
+    library decode them.
 - ⚡ **Performance**
   - On the x64 Dart VM (AOT), `auto` encodes 1 MiB of such records faster:
     about 1.4x for the log records, 1.7x for the trades and 1.6x for the
@@ -31,6 +36,10 @@ of their fields separately, and writes smaller frames of images and sound.
     files whose bytes look like records take up to 1.7x as long, and
     records that repeat whole, which LZ4 alone shrank 2 to 6 times, up to
     10x.
+  - With more transforms a block, `auto` encodes the records of 16 integers
+    2.5x and those of 20 sensors 1.8x faster, but the sensors take 2.8x as
+    long to decode. `fields` takes up to 2.6x as long to encode small blocks
+    of 20 fields or more, some of which end no smaller.
 
 # 0.4.0
 

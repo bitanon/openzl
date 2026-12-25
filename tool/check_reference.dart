@@ -86,6 +86,7 @@ Future<void> main(List<String> args) async {
     ([3, 1, 8, 5], 70000),
     (List.filled(20, 4), 2048),
     (List.filled(40, 1), 4096),
+    (List.filled(63, 2), 9000),
     ([1, 2], 10),
   ]) {
     final data = _fields(widths, records, random);
@@ -107,6 +108,8 @@ Future<void> main(List<String> args) async {
     ([8, 4, 1], 3000, 7),
     ([3, 1, 8, 5], 140000, 11),
     ([4, 4, 4], 200000, 0),
+    (List.filled(16, 4), 20000, 0), // More than 64 transforms.
+    (List.filled(16, 4), 600, 5), // As many as so few records may spend.
   ]) {
     final data = (BytesBuilder()
           ..add(_fields(widths, records, random))

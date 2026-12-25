@@ -91,8 +91,8 @@ Each shared skill reads this repository's notes in
 - `lib/src/encoding/`: `header.dart` and `block.dart` (the bytes of the
   frame header and of each block), `plan.dart` (a block's graph and its
   prefix bytes), `select.dart` (graph selection), `numeric.dart` (the
-  stride and delta candidates), `records.dart` and `layout.dart` (records:
-  their width and fields).
+  stride and delta candidates), `fields.dart` (a block split into fields),
+  `records.dart` and `layout.dart` (records: their width and fields).
 - `lib/src/decoding/`: `header.dart` and `block.dart` (reading the frame
   header and each block), `nodes.dart` (a block's transform table),
   `restore.dart` (the transform chain: stream kinds and element widths),

@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import '../core/format.dart';
 import '../core/limits.dart';
+import 'fields.dart';
 import 'layout.dart';
 import 'plan.dart';
 
@@ -17,15 +18,10 @@ const _sampleSize = 16384;
 /// Plans a whole block.
 typedef BlockPlanner = Plan Function(Uint8List data);
 
-/// Plans records split into fields of the given widths, in at most the
-/// given number of nodes.
-typedef FieldsPlanner = Plan Function(
-    Uint8List records, List<int> fields, int maxNodes);
-
 /// Plans the block [src], as [whole] plans it or, if it seems to hold
-/// records, split into their fields as [split] plans them, in at most
-/// [maxNodes] nodes. The bytes after the last whole record take a stream
-/// of their own.
+/// records, split into their fields as [field] plans each, in [maxNodes]
+/// nodes or more, as [splitPlan] says. The bytes after the last whole
+/// record take a stream of their own.
 ///
 /// Planning a block both ways takes twice as long, so a sample of the
 /// records, planned whole, stands in for it: the split is planned if its
@@ -37,7 +33,7 @@ Plan recordPlan(
   Uint8List src,
   int maxNodes,
   BlockPlanner whole,
-  FieldsPlanner split,
+  FieldPlanner field,
 ) {
   final n = src.length;
   final width = n < _recordMinimum ? 0 : recordWidth(src);
@@ -58,18 +54,22 @@ Plan recordPlan(
   if (size * 16 >= expected * 13 || sampled.size * 16 <= sample.length) {
     return other ?? whole(src);
   }
+  final limit = WorkBudget.blockLimit(n);
   final plan = end == n
-      ? split(src, widths, maxNodes)
+      ? splitPlan(src, widths, maxNodes, limit, field).plan
       : Plan.join(
           (TransformId.splitN, const []),
           [
-            split(records, widths, maxNodes - 1),
+            // Joining the rest writes the block once more.
+            splitPlan(records, widths, maxNodes - 1,
+                    limit - n - WorkBudget.transformCost, field)
+                .plan,
             Plan(Uint8List.sublistView(src, end)),
           ],
           const [],
           [end, n - end],
         );
-  final fits = plan.work(n) <= WorkBudget.blockLimit(n);
+  final fits = plan.work(n) <= limit;
   if (fits && other == null && plan.size * 4 < expected * 3) {
     return plan;
   }

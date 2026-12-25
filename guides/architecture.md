@@ -32,7 +32,8 @@ lib/
       repeats.dart  repeats_web.dart
     encoding/            the encoder's own steps
       header.dart  block.dart  plan.dart  select.dart  numeric.dart
-      entropy.dart  backend.dart  tokens.dart  records.dart  layout.dart
+      entropy.dart  backend.dart  tokens.dart  fields.dart  records.dart
+      layout.dart
     decoding/            the decoder's own steps
       header.dart  block.dart  nodes.dart  restore.dart  join.dart
       transforms.dart
@@ -104,13 +105,17 @@ on dart2js, where an `int` holds only 53 bits exactly.
 
 The `fields` graph cuts each block into a stream per field with
 `splitFields` in `algorithms/transpose.dart`, plans each field with
-`_autoPlan`, tokens included, and joins them with split by struct. The 64
-nodes of a block are shared: the split and each field's conversion take
-one, every field is first planned with all the rest, and while the fields
-take too many, the one that takes the most is planned again in fewer, but
-not in fewer than an equal share. A block that the split would not make
-smaller than storing it, or that would pass the `WorkBudget`, is planned
-as `auto` plans it.
+`_autoPlan`, tokens included, and joins them with split by struct:
+`splitPlan` in `fields.dart`. Other blocks take at most 64 transforms, but
+16 fields of deltas alone take 81, so a split block may take up to 1,024.
+What bounds it is the `WorkBudget`, which charges each transform 4 KiB on
+top of its bytes: while a small block passes it, the field that takes the
+most transforms is planned again in fewer, but not in fewer than an equal
+share, until the split fits or is down to 64. A split trimmed to less than
+three quarters of the transforms its fields want may end larger than the
+block planned whole, so both are compared. A block that
+the split would not make smaller than storing it, or that would still pass
+the `WorkBudget`, is planned whole.
 
 `auto` first asks `recordPlan` in `records.dart` whether a block holds
 records. `recordWidth` in `layout.dart` counts, for each distance up to 64,

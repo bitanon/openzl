@@ -416,7 +416,7 @@ pass.
   bytes, and the encoder reproduces 7 of them byte for byte.
 - **Both directions against the C library.** The
   [interoperability check](#interoperability-check) regenerates every
-  reference frame with the C library and has it decode 1357 frames from
+  reference frame with the C library and has it decode 1360 frames from
   this encoder: every graph, at eight sizes from empty to just over 1 MiB,
   with 19 data patterns, records of three widths split into a stream per
   byte, and records of five layouts split into a stream per field. The
@@ -663,7 +663,7 @@ dart run tool/check_reference.dart build/reference
 ```
 
 It prints
-`Verified 108 C fixtures, 3 C frames of 1 MiB and 1357 Dart frames.` The
+`Verified 108 C fixtures, 3 C frames of 1 MiB and 1360 Dart frames.` The
 three
 arguments to the C program select a graph, frame version and checksum
 flags, and it reads and writes hex. For example,

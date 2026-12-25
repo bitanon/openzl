@@ -63,6 +63,17 @@ where the two disagree.
   that a plan of a sixteenth of the block ends the search. Without it,
   records split a repeated line that LZ4 shrinks 250 times: 4 KB less, but
   6x slower to decode.
+- **More transforms need the work limit:** raising the cap of 64 for split
+  blocks made small ones up to 86% larger, since the split then passed the
+  `WorkBudget` and was dropped. Trimming it to what the block may spend
+  made none larger, and encodes large blocks of 14 to 20 fields 15-60%
+  faster than planning them again to fit 64.
+- **Late fields of a plan replaced in a loop:** Dart 3.14.4 compiled
+  `while (plan.transforms > n && ...) { plan = ...; }` wrongly to native
+  code and left the loop after one pass (`--no-load-cse` cures it; the JIT
+  is right). Count in locals, as `splitPlan` does, and compare the frames
+  of `dart run` with those of an exe after changing how blocks are planned:
+  unit tests run in the JIT only.
 - **Guide sizes move with the encoder:** recompute every size the guides
   and the showcase quote after a change to `auto`.
 - **LZ4:** check both overlapping matches and long literal runs.

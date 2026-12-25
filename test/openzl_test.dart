@@ -13,6 +13,7 @@ import 'package:openzl/src/algorithms/tokenize.dart';
 import 'package:openzl/src/algorithms/transpose.dart';
 import 'package:openzl/src/core/checksum.dart';
 import 'package:openzl/src/core/format.dart';
+import 'package:openzl/src/core/limits.dart';
 import 'package:openzl/src/encoding/backend.dart';
 import 'package:openzl/src/encoding/entropy.dart';
 import 'package:openzl/src/encoding/layout.dart';
@@ -987,36 +988,6 @@ void main() {
         );
       }
     });
-    test('fields share the transforms of a block', () {
-      final random = Random(16);
-      // 20 walks of 32-bit integers, which alone would take 4 or more
-      // transforms each, more than the 43 left beside the split.
-      final walks = List.filled(20, 0);
-      final widths = List.filled(20, 4);
-      final input = fieldRecords(2048, widths, (i, f, b) {
-        if (b == 0) {
-          walks[f] += random.nextInt(201) - 100;
-        }
-        return walks[f] >>> (8 * b);
-      });
-      final codec = OpenZLCodec(graph: OpenZLGraph.fields, fields: widths);
-      expect(codec.decode(codec.encode(input)), input);
-      final chosen = choosePlan(input, OpenZLGraph.fields, 4, 3, widths);
-      expect(chosen.join?.$1, TransformId.splitByStruct);
-      expect(chosen.transforms, lessThanOrEqualTo(64));
-      // 40 constant fields: 23 transforms are left beside the split, so 17
-      // fields are stored.
-      final constants = List.filled(40, 1);
-      final same = fieldRecords(4096, constants, (i, f, b) => f);
-      final split = choosePlan(same, OpenZLGraph.fields, 4, 3, constants);
-      expect(split.transforms, 64);
-      expect(
-        [for (final field in split.inputs) field.nodes.length]..sort(),
-        [...List.filled(17, 1), ...List.filled(23, 2)],
-      );
-      final fields = OpenZLCodec(graph: OpenZLGraph.fields, fields: constants);
-      expect(fields.decode(fields.encode(same)), same);
-    });
     test('a block the split does not pay for is planned whole', () {
       // 32 random bytes take more split than stored.
       final random = Random(17);
@@ -1273,19 +1244,92 @@ void main() {
       expect(choosePlan(more, OpenZLGraph.auto, 4).join?.$1,
           TransformId.splitByStruct);
     });
-    test('auto keeps the whole block when it ends smaller than the split', () {
-      // 16 walks share 64 transforms, too few for the deltas of each: the
-      // split promises less than it keeps.
-      final input = walkRecords(2000, 16, 0, Random(26));
-      final fields = List.filled(16, 4);
-      expect(recordWidth(input), 64);
-      expect(recordFields(input, 64).widths, fields);
-      final split = choosePlan(input, OpenZLGraph.fields, 4, 3, fields);
-      expect(split.join?.$1, TransformId.splitByStruct);
-      final chosen = choosePlan(input, OpenZLGraph.auto, 4);
-      expect(chosen.join?.$1, isNot(TransformId.splitByStruct));
-      expect(chosen.size, lessThan(split.size));
-      expect(openzl.decode(openzl.encode(input)), input);
+    group('transforms of a split block:', () {
+      Plan fields(Uint8List input, List<int> widths) =>
+          choosePlan(input, OpenZLGraph.fields, 4, 3, widths);
+      Plan auto(Uint8List input) => choosePlan(input, OpenZLGraph.auto, 4);
+      void restored(Uint8List input, List<int> widths) {
+        final codec = OpenZLCodec(graph: OpenZLGraph.fields, fields: widths);
+        expect(openzl.decode(codec.encode(input)), input);
+        expect(openzl.decode(openzl.encode(input)), input);
+      }
+
+      test('each field takes those it wants in a large block', () {
+        // 16 walks of four transforms each, with the split and a
+        // conversion for each: more than the 64 of other blocks.
+        final widths = List.filled(16, 4);
+        final input = walkRecords(2000, 16, 0, Random(26));
+        final split = fields(input, widths);
+        expect(split.join?.$1, TransformId.splitByStruct);
+        expect(split.transforms, 1 + 16 * (4 + 1));
+        expect(split.work(input.length),
+            lessThan(WorkBudget.blockLimit(input.length)));
+        // A step takes 7.7 bits, where bytes grouped by position take 9.
+        expect(split.size, lessThan(2000 * 16 * 8.2 / 8));
+        expect(auto(input).size, split.size);
+        restored(input, widths);
+      });
+      test('the most fields, over two blocks', () {
+        final random = Random(31);
+        final widths = List.filled(maxFields, 2);
+        final last = [for (var f = 0; f < maxFields; f++) 997 * f];
+        final input = fieldRecords(9000, widths, (i, f, b) {
+          if (b == 0) {
+            last[f] += random.nextInt(9) - 4;
+          }
+          return last[f] >>> (8 * b);
+        });
+        final block = Uint8List.sublistView(input, 0, 126 * 8000);
+        expect(fields(block, widths).transforms, greaterThan(250));
+        restored(input, widths);
+      });
+      test('a small block trims them to what it may spend', () {
+        final widths = List.filled(20, 4);
+        final input = walkRecords(500, 20, 0, Random(16));
+        final limit = WorkBudget.blockLimit(input.length);
+        final split = fields(input, widths);
+        expect(split.join?.$1, TransformId.splitByStruct);
+        // 101 would cost more than the limit; 64 would leave some unused.
+        expect(split.transforms, inExclusiveRange(64, 1 + 20 * (4 + 1)));
+        expect(split.work(input.length), lessThanOrEqualTo(limit));
+        expect(split.work(input.length), greaterThan(limit * 9 ~/ 10));
+        expect(split.size, lessThan(auto(input).size));
+        restored(input, widths);
+      });
+      test('a block smaller whole than with trimmed fields stays whole', () {
+        // 74 transforms of the 101 the fields want.
+        final widths = List.filled(20, 4);
+        final input = walkRecords(300, 20, 0, Random(16));
+        expect(
+            fields(input, widths).join?.$1, isNot(TransformId.splitByStruct));
+        expect(fields(input, widths).size, auto(input).size);
+        restored(input, widths);
+      });
+      test('constant fields take one each, as many as the block may spend', () {
+        final widths = List.filled(40, 1);
+        for (final (count, transforms) in [
+          (400, inExclusiveRange(64, 81)),
+          (600, equals(1 + 40 * (1 + 1))),
+        ]) {
+          final input = fieldRecords(count, widths, (i, f, b) => f);
+          final split = fields(input, widths);
+          expect(split.join?.$1, TransformId.splitByStruct);
+          expect(split.transforms, transforms);
+          restored(input, widths);
+        }
+      });
+      test('auto keeps a block whole if its split saves too little', () {
+        final widths = List.filled(16, 4);
+        final input = walkRecords(400, 16, 0, Random(26));
+        expect(recordFields(input, recordWidth(input)).widths, widths);
+        final split = fields(input, widths), chosen = auto(input);
+        expect(split.join?.$1, TransformId.splitByStruct);
+        expect(chosen.join?.$1, isNot(TransformId.splitByStruct));
+        // Smaller, but by less than a sixteenth.
+        expect(split.size, lessThan(chosen.size));
+        expect(split.size, greaterThan(chosen.size - chosen.size ~/ 16));
+        restored(input, widths);
+      });
     });
   });
   group('Huffman encoder', () {
