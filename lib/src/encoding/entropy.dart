@@ -5,6 +5,7 @@ import 'dart:math' show ln2, log;
 import 'dart:typed_data';
 
 import '../algorithms/bitpack.dart';
+import '../algorithms/delta.dart';
 import '../algorithms/fse.dart';
 import '../algorithms/huffman.dart';
 import '../core/format.dart';
@@ -61,6 +62,32 @@ bool entropyMayWin(Uint8List src, int budget) {
   final bits = -log(collision) / ln2;
   return src.length * bits / 8 < budget;
 }
+
+/// Huffman or FSE codes the differences between the bytes of [src], which
+/// stay small in smooth channels of pixels or samples, as a plan of fewer
+/// than [budget] bytes in at most [steppedNodes] nodes; or null if it would
+/// take more or the first bytes do not promise it.
+///
+/// The differences need no ZigZag, which only renames the bytes: they are
+/// as uneven without it, and decode in one pass less.
+Plan? steppedPlan(Uint8List src, int budget) {
+  final n = src.length, head = n < _sampleSize ? n : _sampleSize;
+  final sample = byteDeltas(Uint8List.sublistView(src, 0, head));
+  if (!entropyMayWin(sample, budget * head ~/ n)) {
+    return null;
+  }
+  final deltas = byteDeltas(src);
+  final plan = entropyPlan(deltas, byteCounts(deltas), budget)?.then([
+    (TransformId.fromNum, const [0]),
+    (TransformId.delta, src.sublist(0, 1)),
+    (TransformId.toNum, const []),
+  ]);
+  return plan != null && plan.size < budget ? plan : null;
+}
+
+/// The most nodes [steppedPlan] takes: an entropy coder, its table and the
+/// three that undo the differences.
+const steppedNodes = 5;
 
 /// Huffman or FSE codes [src], bytes with [counts], as a plan of fewer
 /// than [budget] bytes, or null if it would take more or fewer than two

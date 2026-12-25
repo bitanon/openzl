@@ -89,8 +89,8 @@ final frame = sensors.encode(records); // records.length is a multiple of 8
 
 `fields` takes 1 to 63 fields of 1 byte or more, in records of up to
 1,048,576 bytes, and defaults to one field of 4 bytes. In the showcase,
-5,000 sensor records of 8 bytes go from 40,000 bytes to 2,624 this way,
-against 3,521 with `transpose` and 20,696 with standalone Zstandard. On
+5,000 sensor records of 8 bytes go from 40,000 bytes to 2,611 this way,
+against 2,839 with `transpose` and 20,696 with standalone Zstandard. On
 1 MiB of 16-byte log records, an ID, seconds, a code, flags and a float,
 `fields` writes 203 KiB where `transpose` writes 227.
 

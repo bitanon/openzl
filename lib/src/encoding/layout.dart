@@ -82,8 +82,8 @@ Uint8List sampleRecords(Uint8List src, int width, int size) {
 /// records of [width] bytes in [src] best, judged on a sixteenth of them,
 /// 256 to 1024 records. A field costs the entropy of its bytes, of the
 /// bytes of its ZigZag deltas or of its values, whichever is least, and its
-/// graph: `size` bytes in all. Two bytes never cost more as one field than
-/// as two, so at most 33 fields split a record.
+/// graph: `size` bytes in all. The differences of a field of one byte take
+/// no ZigZag.
 ({List<int> widths, double size}) recordFields(Uint8List src, int width) {
   final rows = (src.length ~/ (16 * width)).clamp(_fewest, _most);
   final sample = sampleRecords(src, width, rows * width);
@@ -141,7 +141,7 @@ final class _Costs {
     for (var c = at; c < at + w; c++) {
       bits += _bytes[c];
     }
-    if (w == 1 || bits == 0) {
+    if (bits == 0) {
       return bits;
     }
     final values = Uint8List(rows * w);
@@ -149,6 +149,11 @@ final class _Costs {
       for (var i = k, p = at + k; i < values.length; i += w, p += width) {
         values[i] = sample[p];
       }
+    }
+    if (w == 1) {
+      // Coded as differences only if that saves a sixteenth.
+      final stepped = _entropy(byteDeltas(values), 0, 1, rows - 1);
+      return stepped < bits - bits / 16 ? stepped : bits;
     }
     final deltas = w == 8
         ? zigzagDeltas64(values)

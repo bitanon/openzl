@@ -138,7 +138,7 @@ Uint8List _bytes(String hex) => Uint8List.fromList([
         int.parse(hex.substring(i, i + 2), radix: 16),
     ]);
 
-const _patterns = 19;
+const _patterns = 21;
 
 // [size] bytes of pattern [k]: bytes, then integers and text that steer
 // the automatic graph to each of its plans.
@@ -156,6 +156,16 @@ Uint8List _pattern(int k, int size, Random random) {
     // Mostly zeros, sometimes any of 16: FSE.
     for (var i = 0; i < size; i++) {
       data[i] = random.nextInt(16) == 0 ? random.nextInt(16) : 0;
+    }
+    return data;
+  }
+  if (k == 19 || k == 20) {
+    // One channel, or pixels of three, in steps of -2 to 2: differences,
+    // Huffman or FSE coded.
+    final channels = k == 19 ? 1 : 3, last = [40, 120, 200];
+    for (var i = 0; i < size; i++) {
+      final c = i % channels;
+      data[i] = last[c] = (last[c] + random.nextInt(5) - 2) & 255;
     }
     return data;
   }

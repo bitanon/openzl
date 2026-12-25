@@ -54,6 +54,17 @@ where the two disagree.
   whole block's plan) from text (0.87 or more) and took JSON lines from
   52% slower to 8-13%. Check a change against real files, not only the
   corpus: 1790 of them gave the same frames but one, 55% smaller.
+- **Byte differences stop the search:** once `steppedPlan` wins on a block
+  or a field of one byte, tokens and the integer layouts cannot help, but
+  cost most of the time: skipping them encoded a gray photo 2.6x faster
+  than 0.4.0 did, with the same frame as trying them. Not on a field of
+  wider integers, where it cost 5%.
+- **Stop at 16 times everywhere:** a new candidate must respect the rule
+  that a plan of a sixteenth of the block ends the search. Without it,
+  records split a repeated line that LZ4 shrinks 250 times: 4 KB less, but
+  6x slower to decode.
+- **Guide sizes move with the encoder:** recompute every size the guides
+  and the showcase quote after a change to `auto`.
 - **LZ4:** check both overlapping matches and long literal runs.
 - **Checksums:** keep the 32-bit extraction path of `hash32` on
   JavaScript.

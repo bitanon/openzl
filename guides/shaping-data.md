@@ -12,12 +12,13 @@ The same 10,000 temperatures, written three ways:
 
 | Layout                              |   Bytes | openzl `auto` | openzl `zstd` |
 | ----------------------------------- | ------: | ------------: | ------------: |
-| Text, one number per line           |  49,999 |         9,427 |         9,427 |
+| Text, one number per line           |  49,999 |         5,985 |         9,427 |
 | 16-bit integers                     |  20,000 |         3,789 |               |
 | 32-bit integers                     |  40,000 |         3,791 |               |
 
-As text, the numbers are only digits to any compressor, and `auto` picks
-Zstandard. As integers,
+As text, the numbers are only digits to Zstandard. `auto` sees that every
+line is 5 bytes long here and compresses the digits by position, but one
+longer number would end that. As integers,
 `auto` stores the small differences between them in a few bits each, and
 the width of the integers hardly matters. Write integers with a typed list
 or `ByteData`, in little-endian order, which is the order openzl reads:
@@ -35,7 +36,7 @@ order, which is little-endian on every platform Dart runs on. With
 
 The encoder has no transform for floating-point numbers. The 10,000
 temperatures as 64-bit doubles take 80,000 bytes, and `auto` brings them
-to 4,190 by tokenizing them: it stores each distinct double once and a
+to 4,078 by tokenizing them: it stores each distinct double once and a
 small index for each reading. Zstandard alone reaches 11,615. As integers
 they take 3,791. When the values have a
 fixed precision, scale them to integers first: hundredths of a degree,
@@ -56,8 +57,8 @@ into one array per field helps more, in separate frames or in one with the
 
 | Layout                                           |  Bytes | Frame bytes |
 | ------------------------------------------------ | -----: | ----------: |
-| Records, `auto`                                  | 40,000 |       3,705 |
-| Records, `transpose` with `recordWidth: 8`       | 40,000 |       3,705 |
+| Records, `auto`                                  | 40,000 |       3,023 |
+| Records, `transpose` with `recordWidth: 8`       | 40,000 |       3,023 |
 | Records, `zstd`                                  | 40,000 |      21,044 |
 | Records, `fields` with `fields: [4, 2, 2]`       | 40,000 |       2,627 |
 | Three columns, one `auto` frame each             | 40,000 | 47 + 1,551 + 1,049 = 2,647 |

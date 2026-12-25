@@ -66,7 +66,10 @@ one with its headers, and keeps the smallest:
    in frequency but repeat few strings: each byte value gets a code whose
    length suits how often it occurs. Huffman codes take whole bits; FSE
    spends fractions of a bit, so it wins where one byte value dominates,
-   and replaces Huffman when it saves a thirty-second.
+   and replaces Huffman when it saves a thirty-second. The differences
+   between the bytes are tried the same way: in one channel of an image or
+   of 8-bit sound, each byte is close to the one before. When they win, the
+   block holds single bytes, so columns and tokens are not tried.
 7. **Zstandard.** Tried last, on blocks of 256 bytes or more that the
    candidates above shrink less than 16 times. For blocks of 4 KiB or more
    that look like 16, 32 or 64-bit integers, it also compresses them with
@@ -96,7 +99,8 @@ Records come before the other candidates. Eight windows of 512 bytes, from
 the start of the block to its end, show the width, and a sixteenth of the
 records, 256 to 1024 of them, which fields would take the fewest bits. The
 fields are built only when that estimate clearly beats what the other
-candidates make of 16 KiB of the records. If the fields then save a
+candidates make of 16 KiB of the records, and those do not already shrink
+them 16 times. If the fields then save a
 quarter, the other candidates are not built for the whole block, so a
 block of records often encodes faster than it would without the search.
 

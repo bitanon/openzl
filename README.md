@@ -319,7 +319,9 @@ Automatic selection tries Huffman or FSE on blocks of at least 4 KiB and
 Zstandard on blocks of at least 256 bytes, when the cheaper candidates
 shrink them less than 16 times, and keeps each only when it saves a
 sixteenth, since they decode more slowly. FSE, which spends fractions of a
-bit on frequent bytes, replaces Huffman when it saves a thirty-second.
+bit on frequent bytes, replaces Huffman when it saves a thirty-second. The
+differences between bytes are coded the same way when that saves another
+sixteenth, as in one channel of an image or in 8-bit sound.
 Integers also go to Zstandard transposed, as differences, or both, or are
 split into a stream per byte position, of the integers or of their
 differences, each compressed on its own; the first 16 KiB of the block
@@ -414,7 +416,7 @@ pass.
   bytes, and the encoder reproduces 7 of them byte for byte.
 - **Both directions against the C library.** The
   [interoperability check](#interoperability-check) regenerates every
-  reference frame with the C library and has it decode 1229 frames from
+  reference frame with the C library and has it decode 1357 frames from
   this encoder: every graph, at eight sizes from empty to just over 1 MiB,
   with 19 data patterns, records of three widths split into a stream per
   byte, and records of five layouts split into a stream per field. The
@@ -661,7 +663,7 @@ dart run tool/check_reference.dart build/reference
 ```
 
 It prints
-`Verified 108 C fixtures, 3 C frames of 1 MiB and 1229 Dart frames.` The
+`Verified 108 C fixtures, 3 C frames of 1 MiB and 1357 Dart frames.` The
 three
 arguments to the C program select a graph, frame version and checksum
 flags, and it reads and writes hex. For example,

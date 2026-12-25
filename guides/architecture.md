@@ -75,7 +75,10 @@ of `numeric.dart`, and keeps the smallest. Each candidate gets a budget,
 the size of the best one so far, and gives up early when it cannot beat
 it. Then, when the best plan still shrinks the block less than 16 times,
 `entropyPlan` in `entropy.dart` tries Huffman or FSE, whichever is
-smaller once FSE's slower encoding is paid for. `tokenPlan` in
+smaller once FSE's slower encoding is paid for, and `steppedPlan` the same
+on the differences between bytes, if the first 4 KiB promise it. Its win
+marks the block as single bytes, which skips the tokens and the integer
+layouts below, unless the stream is a field of wider integers. `tokenPlan` in
 `tokens.dart` tokenizes a whole block of integers that repeat few values:
 `tokenBits` judges each width on the first 8 KiB, by the entropy of the
 indices or of their steps, and `tokenizeInts` hashes the block, sorts the

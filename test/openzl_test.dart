@@ -6,6 +6,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:openzl/openzl.dart';
+import 'package:openzl/src/algorithms/delta.dart';
 import 'package:openzl/src/algorithms/fse.dart';
 import 'package:openzl/src/algorithms/huffman.dart';
 import 'package:openzl/src/algorithms/tokenize.dart';
@@ -13,6 +14,7 @@ import 'package:openzl/src/algorithms/transpose.dart';
 import 'package:openzl/src/core/checksum.dart';
 import 'package:openzl/src/core/format.dart';
 import 'package:openzl/src/encoding/backend.dart';
+import 'package:openzl/src/encoding/entropy.dart';
 import 'package:openzl/src/encoding/layout.dart';
 import 'package:openzl/src/encoding/plan.dart';
 import 'package:openzl/src/encoding/select.dart';
@@ -618,6 +620,39 @@ void main() {
       final codec = OpenZLCodec();
       expect(codec.decode(codec.encode(input)), input);
     });
+    test('smooth bytes are coded as their differences', () {
+      expect(
+          byteDeltas(Uint8List.fromList([5, 7, 4, 255, 1])), [2, 253, 251, 2]);
+      final random = Random(27);
+      // Steps of -2 to 2: 2.3 bits each, where packing them takes 3.
+      var x = 128;
+      final input = Uint8List.fromList([
+        for (var i = 0; i < 20000; i++) x = (x + random.nextInt(5) - 2) & 255,
+      ]);
+      final chosen = choosePlan(input, OpenZLGraph.auto, 4);
+      expect(chosen.join?.$1, anyOf(TransformId.huffman, TransformId.fse));
+      expect([
+        for (final (id, _) in chosen.nodes) id
+      ], [
+        TransformId.fromNum,
+        TransformId.delta,
+        TransformId.toNum,
+      ]);
+      // The first byte, which the differences start from.
+      expect(chosen.nodes[1].$2, [input.first]);
+      expect(chosen.transforms, steppedNodes);
+      expect(chosen.size, lessThan(20000 * 2.6 / 8));
+      expect(openzl.decode(openzl.encode(input)), input);
+      // The plan must be smaller than its budget, with room for headers.
+      expect(steppedPlan(input, chosen.size + 32)?.size, chosen.size);
+      expect(steppedPlan(input, chosen.size), isNull);
+      // Uneven bytes in random order: their differences are less so.
+      final uneven = Uint8List.fromList([
+        for (var i = 0; i < 8192; i++)
+          random.nextInt(4) == 0 ? random.nextInt(64) : random.nextInt(4),
+      ]);
+      expect(steppedPlan(uneven, 8192 * 4 ~/ 8), isNull);
+    });
     test('splits stay within the work limit of a frame', () {
       // Each transform that writes is charged its bytes plus 4 KiB.
       const zigzag = (TransformId.zigzag, <int>[]);
@@ -1106,6 +1141,51 @@ void main() {
       expect(constant.widths, hasLength(2));
       expect(constant.size, closeTo(48, 1e-6));
     });
+    test('pixels split into channels of differences', () {
+      final random = Random(28);
+      // Three channels that change by at most 3 from pixel to pixel.
+      final last = [40, 120, 200];
+      final pixels = fieldRecords(20000, const [1, 1, 1],
+          (i, f, b) => last[f] = (last[f] + random.nextInt(7) - 3) & 255);
+      expect(recordWidth(pixels), 3);
+      expect(recordFields(pixels, 3).widths, [1, 1, 1]);
+      final chosen = choosePlan(pixels, OpenZLGraph.auto, 4);
+      expect(chosen.join?.$1, TransformId.splitByStruct);
+      for (final channel in chosen.inputs) {
+        expect([for (final (id, _) in channel.nodes) id],
+            contains(TransformId.delta));
+      }
+      // 2.8 bits a step.
+      expect(chosen.size, lessThan(60000 * 3.1 / 8));
+      expect(openzl.decode(openzl.encode(pixels)), pixels);
+    });
+    test('a field of integers is planned as integers beside its bytes', () {
+      // 40 codes whose four bytes count up: small differences, but fewer
+      // bits as tokens. A field of 4 bytes tries both.
+      final random = Random(29);
+      var code = 0;
+      final input = fieldRecords(20000, const [4, 4], (i, f, b) {
+        if (f == 0 && b == 0) {
+          code = random.nextInt(40) * 5;
+        }
+        return f == 0 ? code + b : i >>> (8 * b);
+      });
+      final chosen = choosePlan(input, OpenZLGraph.fields, 4, 3, const [4, 4]);
+      expect(chosen.inputs.first.join?.$1, TransformId.tokenizeNumeric);
+      expect(openzl.decode(openzl.encode(input)), input);
+    });
+    test('records of more fields than a block has transforms stay whole', () {
+      final random = Random(30);
+      final last = [for (var f = 0; f < 64; f++) 97 * f & 255];
+      final input = fieldRecords(4000, List.filled(64, 1),
+          (i, f, b) => last[f] = (last[f] + random.nextInt(3) - 1) & 255);
+      expect(recordWidth(input), 64);
+      expect(recordFields(input, 64).widths, List.filled(64, 1));
+      final chosen = choosePlan(input, OpenZLGraph.auto, 4);
+      expect(chosen.join?.$1, isNot(TransformId.splitByStruct));
+      expect(chosen.transforms, lessThanOrEqualTo(64));
+      expect(openzl.decode(openzl.encode(input)), input);
+    });
     test('auto splits records into fields', () {
       final input = logRecords(65536, Random(22));
       final chosen = choosePlan(input, OpenZLGraph.auto, 4);
@@ -1173,6 +1253,14 @@ void main() {
         expect(recordWidth(text), 36);
         whole(text);
       }
+      // One line repeated: LZ4 already shrinks it more than 16 times.
+      final line = 'sensor=12,ts=2026-12-14T15:27:30Z,value=123.45\n'.codeUnits;
+      final repeated = Uint8List.fromList(
+          [for (var i = 0; i < 100000; i++) line[i % line.length]]);
+      expect(recordWidth(repeated), line.length);
+      whole(repeated);
+      expect(choosePlan(repeated, OpenZLGraph.auto, 4).nodes.single.$1,
+          TransformId.lz4);
       // 12 walks: the split is smaller, but its transforms would cost more
       // than a frame of 7.5 KiB may spend.
       final walks = walkRecords(160, 12, 1000, random);

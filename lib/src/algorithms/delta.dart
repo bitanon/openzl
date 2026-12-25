@@ -74,6 +74,19 @@ int _zigzagDeltas(List<int> words, Uint32List values, int mask) {
   return union;
 }
 
+/// The difference of each byte of [input] from the one before, modulo 256.
+/// [input] holds at least one byte.
+Uint8List byteDeltas(Uint8List input) {
+  final out = Uint8List(input.length - 1);
+  var prev = input[0];
+  for (var i = 0; i < out.length; i++) {
+    final value = input[i + 1];
+    out[i] = value - prev;
+    prev = value;
+  }
+  return out;
+}
+
 /// The smallest and largest signed difference between consecutive
 /// integers of [width] bytes, 1, 2 or 4, among the first [count] + 1 in
 /// [input].

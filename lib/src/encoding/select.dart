@@ -67,13 +67,15 @@ Plan autoColumnPlan(Uint8List column, int maxNodes, int level) =>
 // Compares candidate sizes, headers included, and keeps the smallest, of
 // at most [maxNodes] nodes. Zstandard compresses at [level]. A [column] of
 // a split block is not split again, and only a block or a field of one may
-// be tokenized, given [tokens].
+// be tokenized, given [tokens]. A [wide] stream is known to hold integers
+// of more than a byte.
 Plan _autoPlan(
   Uint8List src,
   int maxNodes,
   int level, {
   bool column = false,
   bool tokens = false,
+  bool wide = false,
 }) {
   final n = src.length;
   final stored = Plan(src);
@@ -122,12 +124,24 @@ Plan _autoPlan(
   // Huffman or FSE, for bytes of uneven frequencies that repeat few
   // strings. They decode slower than the plans above, so they must save a
   // sixteenth, as a whole split did before its columns were planned.
-  final target = column ? best.size : best.size - (best.size >>> 4);
-  if (n >= (column ? columnEntropyMinimum : entropyMinimum) &&
+  int target() => column ? best.size : best.size - (best.size >>> 4);
+  final long = n >= (column ? columnEntropyMinimum : entropyMinimum);
+  if (long &&
       maxNodes >= 2 &&
       best.size * 16 > n &&
-      entropyMayWin(src, target)) {
-    best = entropyPlan(src, byteCounts(src), target) ?? best;
+      entropyMayWin(src, target())) {
+    best = entropyPlan(src, byteCounts(src), target()) ?? best;
+  }
+  // The same for the differences between bytes. Bytes that change little
+  // from one to the next are samples of their own, not parts of integers,
+  // so the plans for integers below would only take time.
+  var smooth = false;
+  if (long && maxNodes >= steppedNodes && best.size * 16 > n) {
+    final stepped = steppedPlan(src, target());
+    if (stepped != null) {
+      best = stepped;
+      smooth = !wide;
+    }
   }
   // Integers that repeat few values: those values and an index into them
   // for each integer. Their streams are not tokenized again. It adds a pass
@@ -135,6 +149,7 @@ Plan _autoPlan(
   // plan, Zstandard's below included.
   Plan? tokenized;
   if (tokens &&
+      !smooth &&
       maxNodes >= tokenNodes &&
       n >= tokenizeMinimum &&
       best.size * 16 > n) {
@@ -157,7 +172,7 @@ Plan _autoPlan(
       maxNodes,
       level,
       (data, nodes) => autoColumnPlan(data, nodes, level),
-      integers: !column,
+      integers: !column && !smooth,
       below:
           tokenized == null ? null : tokenized.size + tokenized.size ~/ 15 + 1,
     );
@@ -229,7 +244,7 @@ Plan _splitPlan(Uint8List src, List<int> widths, int level, int maxNodes) {
   final spare = maxNodes - 1 - k, share = spare ~/ k;
   Plan field(int f, int nodes) => nodes == 0
       ? Plan(fields[f])
-      : _autoPlan(fields[f], nodes, level, tokens: true);
+      : _autoPlan(fields[f], nodes, level, tokens: true, wide: widths[f] > 1);
   final plans = [for (var f = 0; f < k; f++) field(f, spare)];
   var total = plans.fold(0, (sum, plan) => sum + plan.transforms);
   while (total > spare) {

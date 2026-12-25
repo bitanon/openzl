@@ -47,10 +47,15 @@ Plan recordPlan(
   final end = n - n % width;
   final records = end == n ? src : Uint8List.sublistView(src, 0, end);
   final (:widths, :size) = recordFields(records, width);
+  // The split and the bytes after it take two nodes, each field one.
+  if (widths.length > maxNodes - 2) {
+    return whole(src);
+  }
   final sample = sampleRecords(records, width, _sampleSize);
   final sampled = whole(sample), expected = sampled.size * end / sample.length;
   final other = sample.length == n ? sampled : null;
-  if (size * 16 >= expected * 13) {
+  // A plan that compresses 16 times leaves little for the split.
+  if (size * 16 >= expected * 13 || sampled.size * 16 <= sample.length) {
     return other ?? whole(src);
   }
   final plan = end == n

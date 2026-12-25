@@ -1,7 +1,7 @@
 # _next_
 
 The default codec finds fixed-width records on its own and compresses each
-of their fields separately.
+of their fields separately, and writes smaller frames of images and sound.
 
 - 🔧 **Improvements**
   - `OpenZLGraph.auto` looks for records of 3, 5 to 7 or 9 to 64 bytes in
@@ -9,18 +9,28 @@ of their fields separately.
     streams of its own, as `OpenZLGraph.fields` does with the widths you
     name, when that saves a sixteenth. 1 MiB of 16-byte log records takes
     203 KiB instead of 369, of 24-byte trades 111 KiB instead of 328, of
-    RGB pixels 532 KiB instead of 897, and of text lines of one width 89
-    KiB instead of 303. Records of 2, 4 and 8 bytes, and data without
-    records, compress as before. openzl 0.4.0 decodes these blocks, and
-    Meta's C library does too; openzl 0.3.0 does not.
+    RGB pixels 352 KiB instead of 897, and of text lines of one width 91
+    KiB instead of 303. Records of 2, 4 and 8 bytes are read as integers,
+    as before. openzl 0.4.0 decodes these blocks, and Meta's C library does
+    too; openzl 0.3.0 does not.
+  - `auto`, `transpose` and `fields` also Huffman or FSE code the
+    differences between bytes, when that saves a sixteenth in a whole block
+    or a field. Three of four RGB photos shrink by 14% to 46%, grayscale
+    ones by 17% to 24%, 8-bit sound by 10% and many 16-bit WAV files by 2%
+    to 28%; an occasional file grows by up to 2%. The same decoders read
+    these blocks.
 - ⚡ **Performance**
-  - On the x64 Dart VM (AOT), 1 MiB of such records mostly encodes faster:
-    about 1.45x for the log records, 1.7x for the trades and 1.8x for the
-    text lines. RGB pixels take 1.3x as long to encode and twice as long
-    to decode, and the log records 1.2x as long to decode. Most data
-    without records encodes within a tenth of its time before; JSON lines
-    and small text files, whose bytes can look like records, may take
-    longer.
+  - On the x64 Dart VM (AOT), `auto` encodes 1 MiB of such records faster:
+    about 1.4x for the log records, 1.7x for the trades and 1.6x for the
+    RGB pixels and the text lines. Grayscale photos encode 1.2x to 3.5x
+    faster, and RGB photos between 1.3x faster and 2.1x slower.
+  - Smaller frames take longer to decode where more streams or passes undo
+    them: the log records 1.2x as long, 8-bit sound 1.7x, RGB pixels 1.9x
+    and RGB photos up to 2.6x. The trades decode 1.7x faster.
+  - Most other data encodes within a tenth of its time before. Small text
+    files whose bytes look like records take up to 1.7x as long, and
+    records that repeat whole, which LZ4 alone shrank 2 to 6 times, up to
+    10x.
 
 # 0.4.0
 
