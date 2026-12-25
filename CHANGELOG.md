@@ -25,10 +25,10 @@ programs and many other files.
     integers takes 256 KiB instead of 359, of 20 sensors 265 instead of 547,
     and small blocks of many fields shrink too. openzl 0.4.0 and Meta's C
     library decode them.
-  - `auto` judges a block by more than its first 16 KiB, which said little
-    about files that begin with a header or repeat far apart. Programs and
-    libraries take about a tenth less in all, and some nearly a third less;
-    JSON files take a fifth less.
+  - `auto` and `transpose` judge a block by more than its first 16 KiB,
+    which said little about files that begin with a header or repeat far
+    apart. With `auto`, programs and libraries take about a tenth less in
+    all, and some nearly a third less; JSON files take a fifth less.
   - `auto` compresses tables whose rows repeat whole, and integers of up to
     about 4,000 distinct values, much better: 1 MiB of 5,000 rows in random
     order takes 124 KiB instead of 416, and 256 KiB of 1,000 codes 83

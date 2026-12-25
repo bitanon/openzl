@@ -447,10 +447,17 @@ void main() {
       // Without what LZ4 takes for the block, the sample decides.
       Plan columns(Uint8List data, int nodes) => autoColumnPlan(data, nodes, 3);
       final lz4 = choosePlan(input, OpenZLGraph.lz4, 4).size;
-      Plan? reshaped(int? lz4) =>
-          reshapePlan(input, 60000, 64, 3, columns, integers: false, lz4: lz4);
+      Plan? reshaped(int? lz4, [int? Function()? rival]) =>
+          reshapePlan(input, 60000, 64, 3, columns,
+              integers: false, lz4: lz4, rival: rival);
       expect(reshaped(lz4)?.nodes.single.$1, TransformId.zstd);
       expect(reshaped(null), isNull);
+      // A smaller plan rules Zstandard out, but is made only if LZ4 speaks
+      // for Zstandard.
+      expect(reshaped(lz4, () => 20000), isNull);
+      expect(reshaped(lz4, () => 59000)?.nodes.single.$1, TransformId.zstd);
+      expect(reshaped(lz4, () => null)?.nodes.single.$1, TransformId.zstd);
+      expect(reshaped(null, () => fail('not needed')), isNull);
     });
     test('higher levels write smaller Zstandard frames', () {
       final random = Random(6);
@@ -1323,6 +1330,20 @@ void main() {
           choosePlan(input, OpenZLGraph.fields, 4, 3, const [4, 4, 2, 2, 4]);
       expect(chosen.size * 3, lessThan(split.size * 2));
       expect(openzl.decode(openzl.encode(input)), input);
+    });
+    test('transpose weighs Zstandard on the whole block and columns', () {
+      // Bytes grouped by position start with the noise of the lowest ones.
+      // LZ4 tells that the rest repeats more, for records of 32 bytes, which
+      // columns could hold, and of 64, which they could not.
+      for (final size in [8, 16]) {
+        final input = walkRecords(8000, size, 1000, Random(34));
+        final chosen = choosePlan(input, OpenZLGraph.transpose, 4 * size);
+        expect(chosen.join, isNull);
+        expect(chosen.nodes.first.$1, TransformId.zstd);
+        final codec =
+            OpenZLCodec(graph: OpenZLGraph.transpose, recordWidth: 4 * size);
+        expect(codec.decode(codec.encode(input)), input);
+      }
     });
     test('auto plans records whole when their split does not pay', () {
       final random = Random(25);

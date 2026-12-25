@@ -89,6 +89,12 @@ where the two disagree.
   slower to encode. Counting LZ4 gains below an eighth gave 0.1% more and
   cost a CSV 37%, so they count only above `fastLevel`. A sample from the
   middle of the block made as many files larger as smaller.
+- **Time every graph, not only `auto`:** bytes grouped by position always
+  start unlike the rest, so the LZ4 rule fired for `transpose` too: 23-62%
+  slower for the same size on 9 of 36 inputs, seen only in the benchmark
+  tables. Asking the columns' size first, which is needed anyway, removed
+  that and kept the gains. Planning the columns before all else made text
+  up to 9% larger and random bytes twice as slow.
 - **Repeated rows hide in fields:** each field codes again which row it is.
   Comparing LZ4 on a stitched sample with the block fired on rows that
   never repeat (4.6x slower); hashing whole rows costs 0.5 ms per MiB.

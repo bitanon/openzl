@@ -68,7 +68,7 @@ Plan autoColumnPlan(Uint8List column, int maxNodes, int level) =>
 // at most [maxNodes] nodes. Zstandard compresses at [level]. A [column] of
 // a split block is not split again, and only a block or a field of one may
 // be tokenized, given [tokens]. A [wide] stream is known to hold integers
-// of more than a byte.
+// of more than a byte. For [rival], see [reshapePlan].
 Plan _autoPlan(
   Uint8List src,
   int maxNodes,
@@ -76,6 +76,7 @@ Plan _autoPlan(
   bool column = false,
   bool tokens = false,
   bool wide = false,
+  int? Function()? rival,
 }) {
   final n = src.length;
   final stored = Plan(src);
@@ -178,6 +179,7 @@ Plan _autoPlan(
       below:
           tokenized == null ? null : tokenized.size + tokenized.size ~/ 15 + 1,
       lz4: lz?.size,
+      rival: rival,
     );
     if (reshaped != null) {
       final margin = level > fastLevel ? 0 : reshaped.size >>> 4;
@@ -199,27 +201,32 @@ Plan _bitpackPlan(Uint8List src, int bits) => Plan(pack(src, bits), [
 // stream of its own, whichever is smaller.
 Plan _recordPlan(Uint8List src, int width, int level) {
   final transposed = transposeBytes(src, width);
-  final whole = _autoPlan(transposed, 5, level).then([
-    (TransformId.fromStruct, varint(src.length ~/ width)),
-    (TransformId.transpose, const []),
-    (TransformId.toStruct, const []),
-  ]);
   // The split and its conversion take two nodes, each column at least one.
-  // Splitting what already compresses 16 times gains little, and what does
-  // not compress at all, nothing.
-  if (width < 2 ||
-      width > _maxNodes - 2 ||
-      whole.size * 16 <= src.length ||
-      whole.size >= src.length) {
-    return whole;
-  }
-  final split = columnPlan(
+  final splits = width >= 2 && width <= _maxNodes - 2;
+  late final split = columnPlan(
     transposed,
     width,
     (data, nodes) => autoColumnPlan(data, nodes, level),
     min(8, (_maxNodes - 2) ~/ width),
   );
-  return split != null && split.size < whole.size ? split : whole;
+  // Above [fastLevel], Zstandard need not promise less than the split: its
+  // time counts less than what the promise may miss.
+  final whole = _autoPlan(
+    transposed,
+    5,
+    level,
+    rival: splits && level <= fastLevel ? () => split?.size : null,
+  ).then([
+    (TransformId.fromStruct, varint(src.length ~/ width)),
+    (TransformId.transpose, const []),
+    (TransformId.toStruct, const []),
+  ]);
+  // Splitting what already compresses 16 times gains little, and what does
+  // not compress at all, nothing.
+  if (!splits || whole.size * 16 <= src.length || whole.size >= src.length) {
+    return whole;
+  }
+  return (split?.size ?? whole.size) < whole.size ? split! : whole;
 }
 
 // Splits the records of [src] into fields of the [widths] given. A block

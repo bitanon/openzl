@@ -64,7 +64,10 @@ enum _Chain {
 /// does better by a sixteenth, or at all above [fastLevel], and then with
 /// the best chain for Zstandard too: Zstandard finds more repeats in a
 /// whole block than in its start. How many more, the [lz4] bytes that LZ4
-/// takes for the whole block tell, if given.
+/// takes for the whole block tell, if given. A caller with another plan at
+/// hand gives its size as [rival], asked for only then: what LZ4 tells must
+/// promise less than that too. The start of bytes grouped by position is
+/// always unlike the rest, and their split often smaller.
 Plan? reshapePlan(
   Uint8List src,
   int best,
@@ -74,6 +77,7 @@ Plan? reshapePlan(
   bool integers = true,
   int? below,
   int? lz4,
+  int? Function()? rival,
 }) {
   final target = min(best - best ~/ 16, below ?? best);
   final numeric = integers && src.length >= _numericMinimum;
@@ -137,7 +141,8 @@ Plan? reshapePlan(
   if (promises(zstd) ||
       splitRuns && !wide ||
       lz4 != null &&
-          _gainsLater(sample, src.length, lz4, zstd.size, target, level)) {
+          _gainsLater(
+              sample, src.length, lz4, zstd.size, target, level, rival)) {
     final other = plan(src, zstdChain)!;
     if (full == null || other.size < full.size) {
       full = other;
@@ -146,13 +151,14 @@ Plan? reshapePlan(
   return full != null && full.size < target ? full : null;
 }
 
-// Whether Zstandard may take fewer than [target] bytes for a block of
-// [length], though the [size] it took for the [sample] promises more. The
-// start of a block may be a header, or too short to hold what repeats. LZ4
-// took [lz4] for the block: Zstandard should gain as much over the sample.
-// A gain below an eighth seldom pays for its time, so it counts only above
-// [fastLevel]. Past an eighth, the sample is so unlike the block that it may
-// not tell by how much Zstandard leads: three sixteenths or more as a rule.
+// Whether Zstandard may take fewer than [target] bytes, and fewer than
+// [rival] if given, for a block of [length], though the [size] it took for
+// the [sample] promises more. The start of a block may be a header, or too
+// short to hold what repeats. LZ4 took [lz4] for the block: Zstandard should
+// gain as much over the sample. A gain below an eighth seldom pays for its
+// time, so it counts only above [fastLevel]. Past an eighth, the sample is
+// so unlike the block that it may not tell by how much Zstandard leads:
+// three sixteenths or more as a rule.
 bool _gainsLater(
   Uint8List sample,
   int length,
@@ -160,11 +166,14 @@ bool _gainsLater(
   int size,
   int target,
   int level,
+  int? Function()? rival,
 ) {
   final near = compressLz4(sample).length;
   final gains = lz4 * sample.length * 8 < near * length * 7;
-  return (gains || level > fastLevel) && size * lz4 < target * near ||
+  bool below(int target) =>
+      (gains || level > fastLevel) && size * lz4 < target * near ||
       gains && lz4 * 13 < target * 16;
+  return below(target) && (rival == null || below(rival() ?? target));
 }
 
 // The nodes each column of [chain] may take within [maxNodes], at most
