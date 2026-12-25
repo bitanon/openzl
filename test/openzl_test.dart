@@ -19,6 +19,7 @@ import 'package:openzl/src/encoding/entropy.dart';
 import 'package:openzl/src/encoding/layout.dart';
 import 'package:openzl/src/encoding/plan.dart';
 import 'package:openzl/src/encoding/select.dart';
+import 'package:openzl/src/encoding/tokens.dart';
 import 'package:test/test.dart';
 
 import 'fixtures/openzl_vectors.dart';
@@ -431,6 +432,26 @@ void main() {
       expect(plan(Uint8List.fromList(text.toString().codeUnits)),
           [TransformId.zstd]);
     });
+    test('repeats past the sample send a block to Zstandard', () {
+      // Noise as long as the sample, then text: the start promises nothing,
+      // but LZ4 gains on the whole block.
+      final random = Random(9);
+      final noise = [for (var i = 0; i < 16384; i++) random.nextInt(256)];
+      final text = StringBuffer();
+      while (text.length < 60000) {
+        text.write('${random.nextInt(5000)} item${random.nextInt(300)}\n');
+      }
+      final input =
+          Uint8List.fromList([...noise, ...text.toString().codeUnits]);
+      expect(plan(input), [TransformId.zstd]);
+      // Without what LZ4 takes for the block, the sample decides.
+      Plan columns(Uint8List data, int nodes) => autoColumnPlan(data, nodes, 3);
+      final lz4 = choosePlan(input, OpenZLGraph.lz4, 4).size;
+      Plan? reshaped(int? lz4) =>
+          reshapePlan(input, 60000, 64, 3, columns, integers: false, lz4: lz4);
+      expect(reshaped(lz4)?.nodes.single.$1, TransformId.zstd);
+      expect(reshaped(null), isNull);
+    });
     test('higher levels write smaller Zstandard frames', () {
       final random = Random(6);
       final text = StringBuffer();
@@ -495,8 +516,8 @@ void main() {
       expect(openzl.decode(const OpenZLCodec(level: 6).encode(input)), input);
     });
     test('Zstandard may lose to tokens on its sample and win the block', () {
-      // Words of three-byte letters, which come back far apart: a quarter
-      // less than tokens on the whole block.
+      // Words of three-byte letters, which come back far apart: at level 9,
+      // a tenth less than tokens on the whole block.
       final random = Random(1), out = BytesBuilder();
       final vocabulary = [
         for (var i = 0; i < 1000; i++)
@@ -509,11 +530,11 @@ void main() {
             32,
           ]
       ];
-      while (out.length < 80000) {
+      while (out.length < 40000) {
         out.add(vocabulary[random.nextInt(1000)]);
       }
       final input = out.takeBytes();
-      final chosen = choosePlan(input, OpenZLGraph.auto, 4, 6);
+      final chosen = choosePlan(input, OpenZLGraph.auto, 4, 9);
       expect(chosen.join, isNull);
       expect(chosen.nodes.single.$1, TransformId.zstd);
     });
@@ -861,6 +882,27 @@ void main() {
           tokenBits(ints([for (var i = 0; i < 32; i++) i % 8], 4), 8)!;
       expect(pairs.values, 4);
       expect(pairs.bits, closeTo(1.014098, 1e-6));
+    });
+    test('thousands of values are judged on a longer sample', () {
+      // 1000 codes in random order: 870 of the first 2048 are distinct.
+      final random = Random(14);
+      final codes = [
+        for (var i = 0; i < 1000; i++) random.nextInt(0x100000000)
+      ];
+      final input = ints(
+          [for (var i = 0; i < 20000; i++) codes[random.nextInt(1000)]], 4);
+      expect(tokenBits(Uint8List.sublistView(input, 0, 8192), 4), isNull);
+      final chosen = choosePlan(input, OpenZLGraph.auto, 4);
+      expect(chosen.join?.$1, TransformId.tokenizeNumeric);
+      // Ten bits a code, and the codes.
+      expect(chosen.size, lessThan(20000 * 10.5 / 8 + 4000));
+      expect(openzl.decode(openzl.encode(input)), input);
+      // Not in text, where Zstandard does better.
+      Plan stored(Uint8List data, int nodes, bool column) => Plan(data);
+      Plan? tokens(bool text) =>
+          tokenPlan(input, input.length, 64, stored, text: text);
+      expect(tokens(false), isNotNull);
+      expect(tokens(true), isNull);
     });
     test('the decoder reads each width from any alignment', () {
       final random = Random(13);
@@ -1253,6 +1295,34 @@ void main() {
                 fields: [4, 1, 1, 1, 1, 1, 1, 1, 1, 1]).encode(input).length *
             110),
       );
+    });
+    test('records that repeat whole are told by three quarters', () {
+      final random = Random(31);
+      // 100 records of 11 bytes, the last three past their words, [distinct]
+      // of them in turn, which differ in the bytes at [at] and after it.
+      Uint8List rows(int distinct, int at) =>
+          fieldRecords(100, const [11], (i, f, b) {
+            final row = i % distinct;
+            return b == at ? row : (b == at + 1 ? 7 * row : 200 + b);
+          });
+      for (final at in [1, 7, 9]) {
+        expect(recordsRepeat(rows(25, at), 11), isTrue);
+        expect(recordsRepeat(rows(26, at), 11), isFalse);
+      }
+      // 1000 rows in random order. A sample of 1024 repeats few of them, but
+      // on the whole block each field would code again which row it is.
+      final table = logRecords(1000, random);
+      final input = Uint8List(16 * 20000);
+      for (var p = 0; p < input.length; p += 16) {
+        input.setRange(p, p + 16, table, 16 * random.nextInt(1000));
+      }
+      expect(recordWidth(input), 16);
+      expect(recordsRepeat(input, 16), isTrue);
+      final chosen = choosePlan(input, OpenZLGraph.auto, 4);
+      final split =
+          choosePlan(input, OpenZLGraph.fields, 4, 3, const [4, 4, 2, 2, 4]);
+      expect(chosen.size * 3, lessThan(split.size * 2));
+      expect(openzl.decode(openzl.encode(input)), input);
     });
     test('auto plans records whole when their split does not pay', () {
       final random = Random(25);

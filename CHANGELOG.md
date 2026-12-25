@@ -1,7 +1,8 @@
 # _next_
 
 The default codec finds fixed-width records on its own and compresses each
-of their fields separately, and writes smaller frames of images and sound.
+of their fields separately, and writes smaller frames of images, sound,
+programs and many other files.
 
 - 🔧 **Improvements**
   - `OpenZLGraph.auto` looks for records of 3, 5 to 7 or 9 to 64 bytes in
@@ -24,6 +25,14 @@ of their fields separately, and writes smaller frames of images and sound.
     integers takes 256 KiB instead of 359, of 20 sensors 265 instead of 547,
     and small blocks of many fields shrink too. openzl 0.4.0 and Meta's C
     library decode them.
+  - `auto` judges a block by more than its first 16 KiB, which said little
+    about files that begin with a header or repeat far apart. Programs and
+    libraries take about a tenth less in all, and some nearly a third less;
+    JSON files take a fifth less.
+  - `auto` compresses tables whose rows repeat whole, and integers of up to
+    about 4,000 distinct values, much better: 1 MiB of 5,000 rows in random
+    order takes 124 KiB instead of 416, and 256 KiB of 1,000 codes 83
+    instead of 118. The same decoders read all of these blocks.
   - Above `level` 3, the default, `auto`, `transpose` and `fields` keep the
     smaller of two plans that come close, so a higher level seldom writes a
     larger frame: 1 MiB of float32 readings took 14% more at level 12 than
@@ -40,6 +49,9 @@ of their fields separately, and writes smaller frames of images and sound.
     files whose bytes look like records take up to 1.7x as long, and
     records that repeat whole, which LZ4 alone shrank 2 to 6 times, up to
     10x.
+  - Zstandard now runs on more files, where it makes them smaller: 1,766
+    files of many kinds take 1.3x as long to encode in all, for frames 5%
+    smaller, and about as long to decode.
   - With more transforms a block, `auto` encodes the records of 16 integers
     2.5x and those of 20 sensors 1.8x faster, but the sensors take 2.8x as
     long to decode. `fields` takes up to 2.6x as long to encode small blocks

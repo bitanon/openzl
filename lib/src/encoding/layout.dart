@@ -78,6 +78,39 @@ Uint8List sampleRecords(Uint8List src, int width, int size) {
   return out;
 }
 
+/// Whether three quarters of the records of [width] bytes in [src] repeat
+/// an earlier one whole, judged by a hash of each. Of records whose hashes
+/// share a slot of the table, only the last is known.
+bool recordsRepeat(Uint8List src, int width) {
+  final count = src.length ~/ width, words = width >>> 2;
+  final data = ByteData.sublistView(src);
+  final bits = min(16, count.bitLength + 4);
+  final table = Uint32List(1 << bits);
+  var fresh = 0;
+  for (var p = 0; p < count * width; p += width) {
+    // A 20-bit multiplier keeps the product exact on dart2js.
+    var hash = 0;
+    for (var k = 0; k < words; k++) {
+      hash ^= data.getUint32(p + 4 * k, Endian.little);
+      hash = (hash * 0x9e377) & 0xffffffff;
+      hash ^= hash >>> 15;
+    }
+    for (var k = p + 4 * words; k < p + width; k++) {
+      hash = ((hash ^ src[k]) * 0x9e377) & 0xffffffff;
+      hash ^= hash >>> 15;
+    }
+    // Once more, so that every bit reaches the highest.
+    final slot = ((hash * 0x9e377) & 0xffffffff) >>> (32 - bits);
+    if (table[slot] != hash) {
+      table[slot] = hash;
+      if (++fresh * 4 > count) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 /// The widths of the fields, 8, 4, 2 or 1 bytes each, that split the
 /// records of [width] bytes in [src] best, judged on a sixteenth of them,
 /// 256 to 1024 records. A field costs the entropy of its bytes, of the

@@ -103,11 +103,17 @@ candidates make of 16 KiB of the records, and those do not already shrink
 them 16 times. If the fields then save a
 quarter, the other candidates are not built for the whole block, so a
 block of records often encodes faster than it would without the search.
+They are built all the same if three quarters of the records repeat an
+earlier one whole, since each field would code those repeats again.
 
 The first 16 KiB of a block decide which shape of Zstandard or columns to
 build for the whole block, columns only if they win there by a sixteenth,
-since Zstandard finds more repeats in the whole block. The first 8 KiB
-decide the width of the tokens, and whether to build them at all.
+since Zstandard finds more repeats in the whole block. A block may also
+start unlike the rest, as a program does with its header. LZ4 has run on
+the whole block by then, so when it did better there than on the start,
+Zstandard is expected to do so too. The first 8 KiB decide the width of the
+tokens, and whether to build them at all; if they hold too many values, but
+some repeat, the first 64 KiB decide.
 Entropy coding, Zstandard, columns and tokens decode more slowly, so each
 is kept only when it is a sixteenth smaller than the best so far. The first
 32 differences decide whether a numeric candidate is worth building at

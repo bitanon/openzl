@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import '../algorithms/delta.dart';
 import '../algorithms/delta64.dart';
+import '../algorithms/lz4.dart';
 import '../algorithms/transpose.dart';
 import '../algorithms/zstd.dart';
 import '../core/format.dart';
@@ -62,7 +63,8 @@ enum _Chain {
 /// full with the chain that does best on its start, a split only if it
 /// does better by a sixteenth, or at all above [fastLevel], and then with
 /// the best chain for Zstandard too: Zstandard finds more repeats in a
-/// whole block than in its start.
+/// whole block than in its start. How many more, the [lz4] bytes that LZ4
+/// takes for the whole block tell, if given.
 Plan? reshapePlan(
   Uint8List src,
   int best,
@@ -71,6 +73,7 @@ Plan? reshapePlan(
   ColumnPlanner columns, {
   bool integers = true,
   int? below,
+  int? lz4,
 }) {
   final target = min(best - best ~/ 16, below ?? best);
   final numeric = integers && src.length >= _numericMinimum;
@@ -121,24 +124,47 @@ Plan? reshapePlan(
   // since both then run on the whole block.
   final margin = whole || level > fastLevel ? 0 : zstd.size ~/ 16;
   final splits = split != null && split.size < zstd.size - margin;
-  final top = splits ? split : zstd;
   if (whole) {
+    final top = splits ? split : zstd;
     return top.size < target ? top : null;
   }
   // Only a chain whose sample promises the target runs on the whole block.
-  if (top.size * src.length >= target * sample.length) {
-    return null;
-  }
-  var full = plan(src, splits ? splitChain : zstdChain);
-  // Integers that differ widely seldom repeat: Zstandard runs on the whole
-  // block only if its start promised the target too.
-  if (splits && (!wide || zstd.size * src.length < target * sample.length)) {
+  bool promises(Plan plan) => plan.size * src.length < target * sample.length;
+  final splitRuns = splits && promises(split);
+  var full = splitRuns ? plan(src, splitChain) : null;
+  // Zstandard runs beside a split too, but on integers that differ widely,
+  // which seldom repeat, only if it promises the target itself.
+  if (promises(zstd) ||
+      splitRuns && !wide ||
+      lz4 != null &&
+          _gainsLater(sample, src.length, lz4, zstd.size, target, level)) {
     final other = plan(src, zstdChain)!;
     if (full == null || other.size < full.size) {
       full = other;
     }
   }
   return full != null && full.size < target ? full : null;
+}
+
+// Whether Zstandard may take fewer than [target] bytes for a block of
+// [length], though the [size] it took for the [sample] promises more. The
+// start of a block may be a header, or too short to hold what repeats. LZ4
+// took [lz4] for the block: Zstandard should gain as much over the sample.
+// A gain below an eighth seldom pays for its time, so it counts only above
+// [fastLevel]. Past an eighth, the sample is so unlike the block that it may
+// not tell by how much Zstandard leads: three sixteenths or more as a rule.
+bool _gainsLater(
+  Uint8List sample,
+  int length,
+  int lz4,
+  int size,
+  int target,
+  int level,
+) {
+  final near = compressLz4(sample).length;
+  final gains = lz4 * sample.length * 8 < near * length * 7;
+  return (gains || level > fastLevel) && size * lz4 < target * near ||
+      gains && lz4 * 13 < target * 16;
 }
 
 // The nodes each column of [chain] may take within [maxNodes], at most

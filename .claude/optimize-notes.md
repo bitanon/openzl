@@ -81,6 +81,17 @@ where the two disagree.
   What still grows (up to 2.5%) is the Zstandard encoder's own output.
   Tighten only the final comparison, not what the sample must promise:
   that ruled out a plan 18% smaller on the whole block.
+- **A sample at the start misleads:** `auto` wrote over 2% more than `zstd`
+  for 226 of 1766 real files, 5% of all bytes, while the corpus showed
+  nothing: compare the two over real files after a change. What LZ4 gains
+  on the whole block over the sample corrects it at no cost where the
+  sample already promises enough: 4.7% smaller in all, none larger, 12%
+  slower to encode. Counting LZ4 gains below an eighth gave 0.1% more and
+  cost a CSV 37%, so they count only above `fastLevel`. A sample from the
+  middle of the block made as many files larger as smaller.
+- **Repeated rows hide in fields:** each field codes again which row it is.
+  Comparing LZ4 on a stitched sample with the block fired on rows that
+  never repeat (4.6x slower); hashing whole rows costs 0.5 ms per MiB.
 - **Guide sizes move with the encoder:** recompute every size the guides
   and the showcase quote after a change to `auto`.
 - **LZ4:** check both overlapping matches and long literal runs.

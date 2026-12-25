@@ -82,7 +82,8 @@ marks the block as single bytes, which skips the tokens and the integer
 layouts below, unless the stream is a field of wider integers. `tokenPlan` in
 `tokens.dart` tokenizes a whole block of integers that repeat few values:
 `tokenBits` judges each width on the first 8 KiB, by the entropy of the
-indices or of their steps, and `tokenizeInts` hashes the block, sorts the
+indices or of their steps, and again on the first 64 KiB if those hold more
+values than 8 KiB can repeat often, except in text; and `tokenizeInts` hashes the block, sorts the
 distinct values and writes the indices. Its alphabet and indices are
 planned by `_autoPlan` again, the alphabet in at most eight nodes. Last,
 `reshapePlan` in `backend.dart` tries the Zstandard chains and the splits
@@ -94,6 +95,10 @@ records of 2, 4 or 8 bytes by the entropy of each column of the first
 the target too. The chains and splits are ranked on a 16 KiB sample, a
 split winning only by a sixteenth, and each is kept only if it saves a
 sixteenth; tokens are kept only if they save a sixteenth over the result.
+A sample misses what repeats further apart, and may be a header, so
+`_gainsLater` corrects what Zstandard promises by what LZ4, which has run
+on the whole block, gains there over the sample. Without it, `auto` wrote
+a quarter to a third more than `zstd` for many programs and libraries.
 Planned first, tokens also bound the sample: a chain that does not
 promise less than 16/15 of their size is not run on the whole block,
 which spares the costliest step when tokens win. Above level 3 size
@@ -134,7 +139,8 @@ trial split of a sample costs more, since each Zstandard call takes about
 half a millisecond to set up, and its headers hide what a split saves on
 the whole block. The rest of `_autoPlan` runs on 16 KiB of the records to
 tell what the whole block would take, and on the whole block only when the
-split saves less than a quarter of that. Blocks cut records anywhere, so
+split saves less than a quarter of that, or when `recordsRepeat` finds that
+three quarters of the records repeat an earlier one whole. Blocks cut records anywhere, so
 fields may start at any multiple of the bytes that the width and 8 share,
 and split N joins the bytes after the last whole record.
 

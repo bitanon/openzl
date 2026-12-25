@@ -12,6 +12,9 @@ import 'plan.dart';
 // Blocks below this size are not searched for records.
 const _recordMinimum = 4096;
 
+// Narrower records, such as pixels, repeat whole by chance.
+const _rowMinimum = 8;
+
 // The bytes of records that judge how small the whole block gets.
 const _sampleSize = 16384;
 
@@ -28,7 +31,8 @@ typedef BlockPlanner = Plan Function(Uint8List data);
 /// estimate saves three sixteenths over the sample's share of the block,
 /// and taken if it saves a quarter. A split that saves less is compared
 /// with the whole block, and must save a sixteenth, since it decodes in
-/// more steps.
+/// more steps. So is one of records that repeat whole: the sample holds few
+/// of those repeats, and the fields code each of them again.
 Plan recordPlan(
   Uint8List src,
   int maxNodes,
@@ -70,7 +74,10 @@ Plan recordPlan(
           [end, n - end],
         );
   final fits = plan.work(n) <= limit;
-  if (fits && other == null && plan.size * 4 < expected * 3) {
+  if (fits &&
+      other == null &&
+      plan.size * 4 < expected * 3 &&
+      (width < _rowMinimum || !recordsRepeat(records, width))) {
     return plan;
   }
   final best = other ?? whole(src);

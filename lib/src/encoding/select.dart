@@ -158,6 +158,7 @@ Plan _autoPlan(
       best.size - (best.size >>> 4),
       maxNodes,
       (data, nodes, column) => _autoPlan(data, nodes, level, column: column),
+      text: bits < 8,
     );
   }
   // Zstandard, unless the cheaper plans already compress 16 times or to
@@ -176,6 +177,7 @@ Plan _autoPlan(
       integers: !column && !smooth,
       below:
           tokenized == null ? null : tokenized.size + tokenized.size ~/ 15 + 1,
+      lz4: lz?.size,
     );
     if (reshaped != null) {
       final margin = level > fastLevel ? 0 : reshaped.size >>> 4;

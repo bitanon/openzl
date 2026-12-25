@@ -325,21 +325,22 @@ sixteenth, as in one channel of an image or in 8-bit sound.
 Integers also go to Zstandard transposed, as differences, or both, or are
 split into a stream per byte position, of the integers or of their
 differences, each compressed on its own; the first 16 KiB of the block
-decide which, and a split must win there by a sixteenth. Values whose
-differences are as wide as they are, such as most floats, are split only
-by byte position, in records of 2, 4 or 8 bytes as the first 4 KiB
-suggest. Blocks of at least 4 KiB of 16, 32 or 64-bit integers that repeat
-few values are also tokenized: their distinct values, sorted, and an index
-into them for each integer, each stream compressed on its own, kept when
-that saves a sixteenth over every other candidate. The first 8 KiB decide
-the width. A block of at least 4 KiB whose bytes repeat at a distance of
-3, 5 to 7 or 9 to 64 bytes is split into the fields that a sample of such
-records suggests, each planned on its own, when that saves a sixteenth. On
-text, `auto` then writes what `OpenZLGraph.zstd` writes: Zstandard's
-output plus about 25 bytes of frame and checksums. Name `zstd` to skip the
-comparison. Meta's C library also compresses text to about Zstandard's size;
-OpenZL's gains come from structure, such as the numbers in the
-[Quickstart](#-quickstart).
+decide which, and a split must win there by a sixteenth. Where LZ4 shrinks
+the whole block more than its start, Zstandard is expected to do so too.
+Values whose differences are as wide as they are, such as most floats, are
+split only by byte position, in records of 2, 4 or 8 bytes as the first
+4 KiB suggest. Blocks of at least 4 KiB of 16, 32 or 64-bit integers that
+repeat few values are also tokenized: their distinct values, sorted, and an
+index into them for each integer, each stream compressed on its own, kept
+when that saves a sixteenth over every other candidate. The first 8 KiB
+decide the width, or the first 64 KiB if those hold too many values. A block
+of at least 4 KiB whose bytes repeat at a distance of 3, 5 to 7 or 9 to 64
+bytes is split into the fields that a sample of such records suggests, each
+planned on its own, when that saves a sixteenth. On text, `auto` then writes
+what `OpenZLGraph.zstd` writes: Zstandard's output plus about 25 bytes of
+frame and checksums. Name `zstd` to skip the comparison. Meta's C library
+also compresses text to about Zstandard's size; OpenZL's gains come from
+structure, such as the numbers in the [Quickstart](#-quickstart).
 
 ## 📏 Compatibility and limits
 
