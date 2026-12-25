@@ -16,6 +16,7 @@ import 'backend.dart';
 import 'entropy.dart';
 import 'numeric.dart';
 import 'plan.dart';
+import 'records.dart';
 import 'tokens.dart';
 
 /// Chooses how to store [src], one block, with [graph]. [width] is the
@@ -32,7 +33,13 @@ Plan choosePlan(
     return Plan(src);
   }
   return switch (graph) {
-    OpenZLGraph.auto => _autoPlan(src, _maxNodes, level, tokens: true),
+    OpenZLGraph.auto => recordPlan(
+        src,
+        _maxNodes,
+        (data) => _autoPlan(data, _maxNodes, level, tokens: true),
+        (records, fields, maxNodes) =>
+            _splitPlan(records, fields, level, maxNodes),
+      ),
     OpenZLGraph.store => Plan(src),
     OpenZLGraph.bitpack => _bitpackPlan(src, scanBytes(src).$1),
     OpenZLGraph.delta32 => deltaPlan(src, 4)!,
@@ -196,11 +203,21 @@ Plan _recordPlan(Uint8List src, int width, int level) {
   return split != null && split.size < whole.size ? split : whole;
 }
 
-// Splits the records of [src] into fields of the [widths] given, each
-// stored in streams of its own as [_autoPlan] plans it. A block the split
-// would not make smaller than storing it, or whose decoding would spend
-// more than a frame of its size may, is planned whole.
+// Splits the records of [src] into fields of the [widths] given. A block
+// the split would not make smaller than storing it, or whose decoding
+// would spend more than a frame of its size may, is planned whole.
 Plan _fieldsPlan(Uint8List src, List<int> widths, int level) {
+  final split = _splitPlan(src, widths, level, _maxNodes), n = src.length;
+  return split.size < Plan(src).size &&
+          split.work(n) <= WorkBudget.blockLimit(n)
+      ? split
+      : _autoPlan(src, _maxNodes, level, tokens: true);
+}
+
+// Splits the records of [src] into fields of the [widths] given, each
+// stored in streams of its own as [_autoPlan] plans it, in at most
+// [maxNodes] nodes: one for the split and one or more for each field.
+Plan _splitPlan(Uint8List src, List<int> widths, int level, int maxNodes) {
   final k = widths.length;
   final size = widths.fold(0, (sum, width) => sum + width);
   final fields = splitFields(src, widths, size);
@@ -209,7 +226,7 @@ Plan _fieldsPlan(Uint8List src, List<int> widths, int level) {
   // they take too many, the field that takes the most is planned again in
   // fewer, but not fewer than an equal share. Each pass takes a node or
   // more from a field above its share, so the passes end.
-  final spare = _maxNodes - 1 - k, share = spare ~/ k;
+  final spare = maxNodes - 1 - k, share = spare ~/ k;
   Plan field(int f, int nodes) => nodes == 0
       ? Plan(fields[f])
       : _autoPlan(fields[f], nodes, level, tokens: true);
@@ -226,7 +243,7 @@ Plan _fieldsPlan(Uint8List src, List<int> widths, int level) {
     plans[most] = field(most, max(share, used - (total - spare)));
     total += plans[most].transforms - used;
   }
-  final split = Plan.join(
+  return Plan.join(
     (TransformId.splitByStruct, const []),
     [
       for (var f = 0; f < k; f++)
@@ -235,14 +252,6 @@ Plan _fieldsPlan(Uint8List src, List<int> widths, int level) {
     const [],
     widths,
   );
-  // The work limit covers a whole frame. Every block but its last holds
-  // more than half of 1 MiB, so such a block leaves the frame's 64 KiB to
-  // the last one.
-  final n = src.length;
-  final limit = WorkBudget.limit(n) - (n > blockSize >>> 1 ? 64 << 10 : 0);
-  return split.size < Plan(src).size && split.work(n) <= limit
-      ? split
-      : _autoPlan(src, _maxNodes, level, tokens: true);
 }
 
 // Compresses [src] with LZ4.

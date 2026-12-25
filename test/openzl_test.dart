@@ -13,6 +13,7 @@ import 'package:openzl/src/algorithms/transpose.dart';
 import 'package:openzl/src/core/checksum.dart';
 import 'package:openzl/src/core/format.dart';
 import 'package:openzl/src/encoding/backend.dart';
+import 'package:openzl/src/encoding/layout.dart';
 import 'package:openzl/src/encoding/plan.dart';
 import 'package:openzl/src/encoding/select.dart';
 import 'package:test/test.dart';
@@ -945,7 +946,9 @@ void main() {
         expect(codec.decode(frame), input);
         expect(
           frame.length,
-          lessThan(OpenZLCodec(checksum: checksum).encode(input).length),
+          lessThan(OpenZLCodec(graph: OpenZLGraph.zstd, checksum: checksum)
+              .encode(input)
+              .length),
         );
       }
     });
@@ -1013,8 +1016,190 @@ void main() {
       const codec = OpenZLCodec(graph: OpenZLGraph.fields, fields: [4, 4]);
       expect(codec.decode(codec.encode(input)), input);
     });
-  });
 
+    // [count] records of [width] bytes: a counter of 4 bytes, then by turns
+    // a byte of a few values and one that never changes.
+    Uint8List counted(int count, int width, Random random) =>
+        fieldRecords(count, [4, width - 4], (i, f, b) {
+          return f == 0
+              ? (i * 7) >>> (8 * b)
+              : (b.isEven ? const [0, 0, 0, 1, 7][random.nextInt(5)] : b);
+        });
+
+    // [count] records of [size] walks of 4 bytes, far apart, in steps up or
+    // down of [mean] and at most 100 more or less.
+    Uint8List walkRecords(int count, int size, int mean, Random random) {
+      final walks = [for (var f = 0; f < size; f++) (37 * f + 5) << 20];
+      return fieldRecords(count, List.filled(size, 4), (i, f, b) {
+        if (b == 0) {
+          final step = mean + random.nextInt(201) - 100;
+          walks[f] += random.nextBool() ? step : -step;
+        }
+        return walks[f] >>> (8 * b);
+      });
+    }
+
+    test('the width of records is found', () {
+      final random = Random(20);
+      for (final width in [5, 6, 7, 9, 12, 13, 16, 24, 33, 50, 64]) {
+        expect(recordWidth(counted(4000, width, random)), width);
+      }
+      // Pixels: three smooth channels.
+      final pixels = fieldRecords(9000, const [1, 1, 1],
+          (i, f, b) => i ~/ (20 + 9 * f) + 80 * f + random.nextInt(2));
+      expect(recordWidth(pixels), 3);
+      // Integers, which have plans of their own, and records too wide.
+      expect(recordWidth(counted(4000, 8, random)), 0);
+      expect(
+          recordWidth(fieldRecords(4000, const [4], (i, f, b) => i >> 8 * b)),
+          0);
+      expect(recordWidth(counted(4000, 65, random)), 0);
+      // Bytes that repeat at every distance or at none, and text.
+      expect(recordWidth(Uint8List(5000)), 0);
+      expect(
+        recordWidth(Uint8List.fromList(
+            [for (var i = 0; i < 20000; i++) random.nextInt(256)])),
+        0,
+      );
+      final text = StringBuffer();
+      while (text.length < 20000) {
+        text.write(const [
+          'record ',
+          'of ',
+          'fields, ',
+          'a ',
+          'stream\n'
+        ][random.nextInt(5)]);
+      }
+      expect(recordWidth(utf8.encoder.convert('$text')), 0);
+    });
+    test('a sample takes whole records from the start to the end', () {
+      final records = fieldRecords(100, const [3], (i, f, b) => i);
+      expect(sampleRecords(records, 3, 300), same(records));
+      expect(sampleRecords(records, 3, 26), [
+        for (final i in [0, 1, 32, 33, 65, 66, 98, 99]) ...[i, i, i],
+      ]);
+    });
+    test('the fields of records are found', () {
+      final random = Random(21);
+      // A code of 4 bytes, a time of 8 and a letter.
+      var time = 1 << 30, code = 0;
+      final records = fieldRecords(20000, const [4, 8, 1], (i, f, b) {
+        if (b == 0) {
+          time += random.nextInt(2000);
+          code = random.nextInt(300) * 1000003;
+        }
+        return switch (f) {
+          0 => code >>> (8 * b),
+          1 => b < 4 ? time >>> (8 * b) : 0,
+          _ => 65 + random.nextInt(4),
+        };
+      });
+      // A width of 13 leaves no alignment: blocks cut these records at any
+      // byte, so fields may start at any.
+      final (:widths, :size) = recordFields(records, 13);
+      expect(widths, [4, 8, 1]);
+      // About 8.2, 11 to 17 and 2 bits a record.
+      expect(size, inInclusiveRange(20000 * 21 / 8, 20000 * 30 / 8));
+      // Constant bytes cost nothing but the graph of two fields.
+      final constant = recordFields(Uint8List(12000), 12);
+      expect(constant.widths, hasLength(2));
+      expect(constant.size, closeTo(48, 1e-6));
+    });
+    test('auto splits records into fields', () {
+      final input = logRecords(65536, Random(22));
+      final chosen = choosePlan(input, OpenZLGraph.auto, 4);
+      expect(chosen.join?.$1, TransformId.splitByStruct);
+      expect(chosen.transforms, lessThanOrEqualTo(64));
+      // As small as with the fields named, within a hundredth.
+      final named =
+          choosePlan(input, OpenZLGraph.fields, 4, 3, const [4, 4, 2, 2, 4]);
+      expect(chosen.size * 100, lessThan(named.size * 101));
+      expect(openzl.decode(openzl.encode(input)), input);
+    });
+    test('auto stores the bytes after the last whole record', () {
+      final random = Random(23);
+      final records = counted(30000, 13, random);
+      final src = Uint8List(records.length + 3)..setAll(3, records);
+      final input = Uint8List.sublistView(src, 3, src.length - 5);
+      final chosen = choosePlan(input, OpenZLGraph.auto, 4);
+      expect(chosen.join?.$1, TransformId.splitN);
+      final [split, rest] = chosen.inputs;
+      expect(split.join?.$1, TransformId.splitByStruct);
+      expect(rest.data, input.sublist(input.length - 8));
+      for (final checksum in [true, false]) {
+        final codec = OpenZLCodec(checksum: checksum);
+        expect(codec.decode(codec.encode(input)), input);
+      }
+    });
+    test('auto finds records cut anywhere by blocks', () {
+      // 1 MiB is not a multiple of 13 bytes: the second and third blocks
+      // start inside a record.
+      final input = counted(180000, 13, Random(24));
+      final frame = openzl.encode(input);
+      expect(openzl.decode(frame), input);
+      expect(
+        frame.length * 100,
+        lessThan(const OpenZLCodec(
+                graph: OpenZLGraph.fields,
+                fields: [4, 1, 1, 1, 1, 1, 1, 1, 1, 1]).encode(input).length *
+            110),
+      );
+    });
+    test('auto plans records whole when their split does not pay', () {
+      final random = Random(25);
+      void whole(Uint8List input) {
+        final chosen = choosePlan(input, OpenZLGraph.auto, 4);
+        expect(chosen.join?.$1, isNot(TransformId.splitByStruct));
+        expect(chosen.join?.$1, isNot(TransformId.splitN));
+        expect(openzl.decode(openzl.encode(input)), input);
+      }
+
+      // Below 4 KiB.
+      whole(counted(300, 13, random));
+      // Lines of one width that repeat as whole strings, which fields cut.
+      const letters = 'abcdefghijklmnopqrstuvwxyz012345';
+      final lines = [
+        for (var i = 0; i < 60; i++)
+          '{"name":"${[
+            for (var j = 0; j < 24; j++) letters[random.nextInt(32)]
+          ].join()}"}\n',
+      ];
+      for (final count in [400, 3000]) {
+        final text = Uint8List.fromList([
+          for (var i = 0; i < count; i++)
+            ...lines[random.nextInt(60)].codeUnits,
+        ]);
+        expect(recordWidth(text), 36);
+        whole(text);
+      }
+      // 12 walks: the split is smaller, but its transforms would cost more
+      // than a frame of 7.5 KiB may spend.
+      final walks = walkRecords(160, 12, 1000, random);
+      final fields = List.filled(12, 4);
+      expect(recordFields(walks, recordWidth(walks)).widths, fields);
+      whole(walks);
+      // Four times as many records may spend enough, and are split.
+      final more = walkRecords(640, 12, 1000, random);
+      expect(recordFields(more, recordWidth(more)).widths, fields);
+      expect(choosePlan(more, OpenZLGraph.auto, 4).join?.$1,
+          TransformId.splitByStruct);
+    });
+    test('auto keeps the whole block when it ends smaller than the split', () {
+      // 16 walks share 64 transforms, too few for the deltas of each: the
+      // split promises less than it keeps.
+      final input = walkRecords(2000, 16, 0, Random(26));
+      final fields = List.filled(16, 4);
+      expect(recordWidth(input), 64);
+      expect(recordFields(input, 64).widths, fields);
+      final split = choosePlan(input, OpenZLGraph.fields, 4, 3, fields);
+      expect(split.join?.$1, TransformId.splitByStruct);
+      final chosen = choosePlan(input, OpenZLGraph.auto, 4);
+      expect(chosen.join?.$1, isNot(TransformId.splitByStruct));
+      expect(chosen.size, lessThan(split.size));
+      expect(openzl.decode(openzl.encode(input)), input);
+    });
+  });
   group('Huffman encoder', () {
     // Huffman codes [src] with the lengths [huffmanLengths] gives, checks
     // that they decode, and returns the lengths.

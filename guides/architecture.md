@@ -29,9 +29,10 @@ lib/
       range_pack.dart  divide_by.dart  sparse.dart  pivco.dart
       partition.dart  lz.dart  sentinel.dart  endian.dart  float.dart
       bit_split.dart  merge_sorted.dart  delta64.dart  delta64_web.dart
+      repeats.dart  repeats_web.dart
     encoding/            the encoder's own steps
       header.dart  block.dart  plan.dart  select.dart  numeric.dart
-      entropy.dart  backend.dart  tokens.dart
+      entropy.dart  backend.dart  tokens.dart  records.dart  layout.dart
     decoding/            the decoder's own steps
       header.dart  block.dart  nodes.dart  restore.dart  join.dart
       transforms.dart
@@ -107,6 +108,23 @@ take too many, the one that takes the most is planned again in fewer, but
 not in fewer than an equal share. A block that the split would not make
 smaller than storing it, or that would pass the `WorkBudget`, is planned
 as `auto` plans it.
+
+`auto` first asks `recordPlan` in `records.dart` whether a block holds
+records. `recordWidth` in `layout.dart` counts, for each distance up to 64,
+the bytes that equal the one that far before them (`repeats` in
+`algorithms/repeats.dart`, eight bytes a step), and takes the shortest
+distance that nearly reaches the highest count, if that count stands out
+from the median. Widths of 1, 2, 4 and 8 are left to the integer plans.
+`recordFields` then prices each field a record may hold by its entropy, as
+bytes, ZigZag deltas or values, and picks the cheapest layout by dynamic
+programming. That estimate decides alone whether the split is built: a
+trial split of a sample costs more, since each Zstandard call takes about
+half a millisecond to set up, and its headers hide what a split saves on
+the whole block. The rest of `_autoPlan` runs on 16 KiB of the records to
+tell what the whole block would take, and on the whole block only when the
+split saves less than a quarter of that. Blocks cut records anywhere, so
+fields may start at any multiple of the bytes that the width and 8 share,
+and split N joins the bytes after the last whole record.
 
 ## Reading a frame
 

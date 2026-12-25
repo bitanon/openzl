@@ -1,6 +1,8 @@
 // Copyright (c) 2026, Sudipto Chandra
 // All rights reserved. Check LICENSE file for details.
 
+import 'format.dart';
+
 /// Whether [length] bytes of input pass [limit]; a null limit is none.
 /// Throws [ArgumentError] for a negative limit.
 bool exceedsLimit(int length, int? limit) {
@@ -38,6 +40,12 @@ final class WorkBudget {
 
   /// The work a frame that decodes to [size] bytes may spend.
   static int limit(int size) => size * 8 + (64 << 10);
+
+  /// The work an encoder may ask for in a block of [size] bytes. The limit
+  /// covers a whole frame. Every block but its last holds more than half of
+  /// 1 MiB, so such a block leaves the frame's 64 KiB to the last one.
+  static int blockLimit(int size) =>
+      limit(size) - (size > blockSize >>> 1 ? 64 << 10 : 0);
 
   int _left;
 

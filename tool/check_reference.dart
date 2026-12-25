@@ -98,6 +98,25 @@ Future<void> main(List<String> args) async {
     }
     count++;
   }
+  // Records that the automatic graph finds: split by field, with the bytes
+  // after the last record joined by splitN, in one block and in several
+  // that cut records anywhere.
+  for (final (widths, records, rest) in [
+    ([4, 4, 2, 2, 4], 16384, 0),
+    ([4, 4, 2, 2, 4], 1000, 9),
+    ([8, 4, 1], 3000, 7),
+    ([3, 1, 8, 5], 140000, 11),
+    ([4, 4, 4], 200000, 0),
+  ]) {
+    final data = (BytesBuilder()
+          ..add(_fields(widths, records, random))
+          ..add(List.filled(rest, 0xa5)))
+        .takeBytes();
+    if (await reference(-1, 28, 0, _hex(openzl.encode(data))) != _hex(data)) {
+      throw StateError('Mismatch for records of $widths bytes');
+    }
+    count++;
+  }
   // Meta's Huffman, FSE and PIVCO Huffman graphs cut 1 MiB into more than
   // 64 transforms: their fixtures' inputs, repeated, decode here.
   var large = 0;

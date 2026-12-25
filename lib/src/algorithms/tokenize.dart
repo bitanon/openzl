@@ -102,6 +102,21 @@ import 'delta.dart';
   );
 }
 
+/// The entropy in bits of the integers of [width] bytes, 2, 4 or 8, in
+/// [src], or null if more than [limit] of them are distinct.
+double? valueBits(Uint8List src, int width, int limit) {
+  final count = src.length ~/ width;
+  final found = _Tokens.of(_words(src, width), count, width == 8, limit);
+  if (found == null) {
+    return null;
+  }
+  final counts = Uint32List(found.size);
+  for (final id in found.ids) {
+    counts[id]++;
+  }
+  return _entropy(counts, count);
+}
+
 // The entropy in bits of a value that takes each value with the given
 // [counts] of [total].
 double _entropy(Uint32List counts, int total) {

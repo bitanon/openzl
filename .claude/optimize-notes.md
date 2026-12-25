@@ -46,6 +46,14 @@ where the two disagree.
   are all multiples of 4 or 2: 0.77 to 0.30 ms per MiB both ways, which
   took the `fields` graph's decoding of 16-byte records from 3.07 to
   2.30 ms per MiB. Other layouts stay byte by byte, within noise.
+- **Records are priced, not tried:** a trial split of a 16 KiB sample cost
+  2-4 ms, since each Zstandard call takes about 0.5 ms to set up and each
+  field makes several, and its headers hid what a split saves on the whole
+  block (0.99 of the size on a sample, 0.87 on the block). The entropy
+  estimate of `recordFields` alone told records (0.78 or less of the
+  whole block's plan) from text (0.87 or more) and took JSON lines from
+  52% slower to 8-13%. Check a change against real files, not only the
+  corpus: 1790 of them gave the same frames but one, 55% smaller.
 - **LZ4:** check both overlapping matches and long literal runs.
 - **Checksums:** keep the 32-bit extraction path of `hash32` on
   JavaScript.

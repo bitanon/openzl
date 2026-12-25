@@ -220,7 +220,8 @@ Fixed-size records mix unlike bytes: a timestamp, then an ID, then a
 value. Grouping the bytes at each position of a record helps, each group
 then compressed automatically: `auto` tries records of 2, 4 and 8 bytes,
 and the `transpose` graph takes the width you name. Compressing each field
-on its own helps more: the `fields` graph takes the width of each field.
+on its own helps more: `auto` finds the fields of records of other widths
+up to 64 bytes itself, and the `fields` graph takes the width of each field.
 
 ```dart
 // 1000 readings of 8 bytes: a 32-bit time, a 16-bit sensor ID and a
@@ -289,7 +290,7 @@ OpenZL records the transforms of each block in the frame, so
 
 | `OpenZLGraph`    | What the encoder does                                                                                                                                                                                                                            |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `auto` (default) | Compares candidate sizes including metadata. Tries constants, byte packing, 8/16/32/64-bit delta pipelines, LZ4, Huffman, FSE, Zstandard, integers split into a stream per byte and tokenized integers. Falls back to stored bytes on expansion. |
+| `auto` (default) | Compares candidate sizes including metadata. Tries constants, byte packing, 8/16/32/64-bit delta pipelines, LZ4, Huffman, FSE, Zstandard, integers split into a stream per byte, tokenized integers and records split into fields. Falls back to stored bytes on expansion. |
 | `store`          | Frames the original bytes without compression.                                                                                                                                                                                                   |
 | `bitpack`        | Uses only the bits needed for the largest byte in the block.                                                                                                                                                                                     |
 | `delta32`        | Treats each four bytes as a little-endian integer. Packs ZigZag-encoded differences.                                                                                                                                                             |
@@ -329,11 +330,13 @@ suggest. Blocks of at least 4 KiB of 16, 32 or 64-bit integers that repeat
 few values are also tokenized: their distinct values, sorted, and an index
 into them for each integer, each stream compressed on its own, kept when
 that saves a sixteenth over every other candidate. The first 8 KiB decide
-the width. On text, `auto` then
-writes what `OpenZLGraph.zstd` writes: Zstandard's output plus about 25
-bytes of frame and checksums. Name `zstd` to skip the comparison. Meta's
-C library also compresses text to about Zstandard's size; OpenZL's gains
-come from structure, such as the numbers in the
+the width. A block of at least 4 KiB whose bytes repeat at a distance of
+3, 5 to 7 or 9 to 64 bytes is split into the fields that a sample of such
+records suggests, each planned on its own, when that saves a sixteenth. On
+text, `auto` then writes what `OpenZLGraph.zstd` writes: Zstandard's
+output plus about 25 bytes of frame and checksums. Name `zstd` to skip the
+comparison. Meta's C library also compresses text to about Zstandard's size;
+OpenZL's gains come from structure, such as the numbers in the
 [Quickstart](#-quickstart).
 
 ## 📏 Compatibility and limits
@@ -411,7 +414,7 @@ pass.
   bytes, and the encoder reproduces 7 of them byte for byte.
 - **Both directions against the C library.** The
   [interoperability check](#interoperability-check) regenerates every
-  reference frame with the C library and has it decode 1224 frames from
+  reference frame with the C library and has it decode 1229 frames from
   this encoder: every graph, at eight sizes from empty to just over 1 MiB,
   with 19 data patterns, records of three widths split into a stream per
   byte, and records of five layouts split into a stream per field. The
@@ -658,7 +661,7 @@ dart run tool/check_reference.dart build/reference
 ```
 
 It prints
-`Verified 108 C fixtures, 3 C frames of 1 MiB and 1224 Dart frames.` The
+`Verified 108 C fixtures, 3 C frames of 1 MiB and 1229 Dart frames.` The
 three
 arguments to the C program select a graph, frame version and checksum
 flags, and it reads and writes hex. For example,

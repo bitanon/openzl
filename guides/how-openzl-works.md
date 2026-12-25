@@ -86,6 +86,19 @@ one with its headers, and keeps the smallest:
    candidate from this list. Sorting keeps nearby values at nearby
    indices, so a walk through the values takes small steps through the
    indices.
+10. **Records.** For blocks of 4 KiB or more whose bytes repeat at a
+    distance of 3, 5 to 7 or 9 to 64 bytes, the width of their records:
+    each record is cut into fields of 1, 2, 4 or 8 bytes, and each field
+    gets its own candidate from this list. Bytes after the last whole
+    record are stored beside them.
+
+Records come before the other candidates. Eight windows of 512 bytes, from
+the start of the block to its end, show the width, and a sixteenth of the
+records, 256 to 1024 of them, which fields would take the fewest bits. The
+fields are built only when that estimate clearly beats what the other
+candidates make of 16 KiB of the records. If the fields then save a
+quarter, the other candidates are not built for the whole block, so a
+block of records often encodes faster than it would without the search.
 
 The first 16 KiB of a block decide which shape of Zstandard or columns to
 build for the whole block, columns only if they win there by a sixteenth,

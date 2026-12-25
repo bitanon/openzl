@@ -8,7 +8,8 @@ import 'encoder.dart' show OpenZLEncoder;
 /// {@category Graphs}
 enum OpenZLGraph {
   /// Choose among stored, constant, bit-packed, delta, LZ4 and Zstandard
-  /// blocks, keeping the smallest.
+  /// blocks, keeping the smallest. Records of up to 64 bytes that a block
+  /// seems to hold are split into fields, as [fields] splits them.
   auto,
 
   /// Store bytes verbatim.

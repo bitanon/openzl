@@ -1,3 +1,27 @@
+# _next_
+
+The default codec finds fixed-width records on its own and compresses each
+of their fields separately.
+
+- 🔧 **Improvements**
+  - `OpenZLGraph.auto` looks for records of 3, 5 to 7 or 9 to 64 bytes in
+    blocks of 4 KiB or more, guesses their fields and stores each in
+    streams of its own, as `OpenZLGraph.fields` does with the widths you
+    name, when that saves a sixteenth. 1 MiB of 16-byte log records takes
+    203 KiB instead of 369, of 24-byte trades 111 KiB instead of 328, of
+    RGB pixels 532 KiB instead of 897, and of text lines of one width 89
+    KiB instead of 303. Records of 2, 4 and 8 bytes, and data without
+    records, compress as before. openzl 0.4.0 decodes these blocks, and
+    Meta's C library does too; openzl 0.3.0 does not.
+- ⚡ **Performance**
+  - On the x64 Dart VM (AOT), 1 MiB of such records mostly encodes faster:
+    about 1.45x for the log records, 1.7x for the trades and 1.8x for the
+    text lines. RGB pixels take 1.3x as long to encode and twice as long
+    to decode, and the log records 1.2x as long to decode. Most data
+    without records encodes within a tenth of its time before; JSON lines
+    and small text files, whose bytes can look like records, may take
+    longer.
+
 # 0.4.0
 
 Frames of Meta's LZ, Field LZ, Huffman, FSE, numeric and partition graphs

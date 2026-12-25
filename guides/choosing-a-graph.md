@@ -9,7 +9,7 @@ graph's frames.
 
 | Your data                                                        | Graph                                     |
 | ---------------------------------------------------------------- | ----------------------------------------- |
-| Unknown, mixed, or numbers stored as binary integers             | `auto`, the default                       |
+| Unknown, mixed, numbers stored as binary integers, or records    | `auto`, the default                       |
 | Text, JSON, logs, or anything without fixed-width numbers        | `auto`, or `zstd` to skip the comparison  |
 | Fixed-width records: pixels, structs, rows of numeric fields     | `transpose` with `recordWidth`            |
 | Records whose fields you know: log entries, trades, table rows   | `fields` with the width of each field     |
@@ -23,7 +23,7 @@ encoder to skip the comparison.
 
 | Graph       | What the encoder does                                                                                                      |
 | ----------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `auto`      | Tries stored, constant, bit-packed, numeric (8 to 64-bit), LZ4, Huffman, FSE, Zstandard, column and token candidates per block, keeps the smallest. |
+| `auto`      | Tries stored, constant, bit-packed, numeric (8 to 64-bit), LZ4, Huffman, FSE, Zstandard, column, token and record candidates per block, keeps the smallest. |
 | `store`     | Writes the bytes as they are.                                                                                              |
 | `bitpack`   | Stores each byte in as many bits as the largest byte of the block needs.                                                   |
 | `delta32`   | Reads 32-bit little-endian integers and bit packs the ZigZag-encoded differences. Takes a multiple of 4 bytes.            |
@@ -71,8 +71,8 @@ defaults to 4. The input must hold whole records, or `encode` throws
 `ArgumentError`. In the showcase, a 128 by 128 RGB gradient of 49,152 bytes
 becomes a 953-byte frame, where standalone Zstandard writes 34,629 bytes.
 `auto` also groups records of 2, 4 or 8 bytes when their first 4 KiB
-suggest it; name `transpose` for other widths, such as these 3-byte pixels,
-or when you know the width.
+suggest it, and splits records of other widths up to 64 bytes into fields;
+name `transpose` to skip its search, or for wider records.
 
 ## Records of known fields: use fields
 
@@ -92,7 +92,12 @@ final frame = sensors.encode(records); // records.length is a multiple of 8
 5,000 sensor records of 8 bytes go from 40,000 bytes to 2,624 this way,
 against 3,521 with `transpose` and 20,696 with standalone Zstandard. On
 1 MiB of 16-byte log records, an ID, seconds, a code, flags and a float,
-`fields` writes 203 KiB where `transpose` writes 227 and `auto` 361.
+`fields` writes 203 KiB where `transpose` writes 227.
+
+`auto` looks for records too, of 3, 5 to 7 or 9 to 64 bytes, and guesses
+their fields from a sample: it also writes 203 KiB for the log records.
+Name the fields of 8-byte records, which `auto` reads as integers, of
+records wider than 64 bytes, and of blocks below 4 KiB.
 
 A field gains nothing on its own when its values follow values elsewhere
 in the record, or several records back: on readings of 100 sensors in
