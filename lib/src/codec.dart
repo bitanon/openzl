@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'decoder.dart';
 import 'encoder.dart';
+import 'encoder.dart' as parallel show encodeParallel;
 import 'graph.dart';
 
 /// The default codec, with automatic graph selection and both checksums.
@@ -77,6 +78,21 @@ final class OpenZLCodec extends Codec<List<int>, List<int>> {
 
   @override
   Uint8List encode(List<int> input) => encoder.convert(input);
+
+  /// Encodes [input] to the same frame as [encode], in the background.
+  ///
+  /// Up to [isolates] isolates share the 1 MiB blocks of the input, one of
+  /// them even a single block, so the caller is never blocked. Four encode
+  /// 4 MiB or more about three times as fast as [encode]. An input of one
+  /// block gains no speed, and starting an isolate takes longer than encoding
+  /// a few KiB. Each isolate needs memory of its own, and the input is copied
+  /// before this returns.
+  ///
+  /// The web has no isolates: there the blocks are encoded one by one, and
+  /// other events run in between. Input that [encode] rejects, or fewer than
+  /// one isolate, completes the future with an [ArgumentError].
+  Future<Uint8List> encodeParallel(List<int> input, {int isolates = 4}) =>
+      parallel.encodeParallel(encoder, input, isolates);
 
   @override
   Uint8List decode(List<int> encoded) => decoder.convert(encoded);

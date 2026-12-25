@@ -84,7 +84,8 @@ Each shared skill reads this repository's notes in
   and output limits, the decoder's `WorkBudget`), `converter.dart`
   (`ByteConverter`, the base of both converters, which keeps their common
   supertype and its chunked sink), `checksum.dart` (the low 32 bits of
-  XXH3).
+  XXH3), `parallel.dart` (blocks spread over isolates) and its stand-in
+  on the web, `parallel_web.dart`.
 - `lib/src/algorithms/`: one file per transform family, both directions:
   `bitpack` (with `unpack` for decoding), `constant`, `delta` (delta and
   ZigZag), `lz4`, `transpose`, `zstd`.

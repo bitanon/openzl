@@ -4,6 +4,11 @@ The default codec finds fixed-width records on its own and compresses each
 of their fields separately, and writes smaller frames of images, sound,
 programs and many other files.
 
+- ✨ **New**
+  - `OpenZLCodec.encodeParallel` writes the same frame as `encode` in the
+    background, its blocks spread over `isolates`, 4 by default. On the VM,
+    four encode 4 MiB or more about 3x as fast. The web has no isolates and
+    encodes one block at a time.
 - 🔧 **Improvements**
   - `OpenZLGraph.auto` looks for records of 3, 5 to 7 or 9 to 64 bytes in
     blocks of 4 KiB or more, guesses their fields and stores each in

@@ -91,6 +91,9 @@ the whole output, and the stream adapters collect the whole input before
 they start. Plan for about twice the data size in memory, plus the
 intermediate streams of one block.
 
+`encodeParallel` spreads the blocks over isolates, for inputs of several
+MiB: see [Encode in the background](streams-and-files.md#encode-in-the-background).
+It copies the input once more, and each isolate has streams of its own.
 To keep memory flat, split large data into separate frames of a size you
 choose, as [Streams and files](streams-and-files.md#several-frames-in-one-file)
 shows.

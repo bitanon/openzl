@@ -110,8 +110,30 @@ List<Uint8List> unpack(Uint8List bytes) {
 In real code, check that each length fits in what is left of `bytes`
 before you slice, so a damaged file throws a clear error.
 
-## Large inputs
+## Encode in the background
 
+`encode` runs to the end before anything else in your program does. For a
+large input that can take long enough to drop frames in an app.
+`encodeParallel` returns a `Future` and leaves the work to isolates:
+
+```dart
+final bytes = await File('readings.bin').readAsBytes();
+final frame = await openzl.encodeParallel(bytes);
+```
+
+The frame is the one `encode` writes, byte for byte. Up to four isolates
+share its 1 MiB blocks; `isolates` sets another number. Four encode an input
+of 4 MiB or more about three times as fast. One block gains no speed, but
+still runs in an isolate, so your program stays responsive. Starting that
+isolate takes about 0.1 ms, longer than `encode` needs for a few KiB: call
+`encode` for small inputs.
+
+Each isolate needs memory of its own, and the input is copied once. A server
+that already keeps every core busy gains nothing. On the web, which has no
+isolates, the blocks are encoded one after another with room for other
+events in between, so the page stops for one block at a time.
+
+## Large inputs
 The encoder splits its input into blocks of 1 MiB and writes them into one
 frame, so there is no size to manage yourself. A frame holds at most
 4,294,967,294 bytes, and the default decoder stops at 256 MiB of output:

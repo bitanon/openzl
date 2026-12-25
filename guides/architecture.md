@@ -21,6 +21,8 @@ lib/
       writer.dart        bytes and varints out
       limits.dart        input and output limits, WorkBudget
       converter.dart     ByteConverter, the base of both converters
+      parallel.dart      blocks spread over isolates
+      parallel_web.dart  the same one by one, on the web
       checksum.dart      the low 32 bits of XXH3
     algorithms/          one transform family per file, both directions
       bitpack.dart  unpack.dart  constant.dart  delta.dart  lz4.dart
@@ -63,6 +65,10 @@ code that writes a frame header sits across from the code that reads it.
    A frame of one block, header and final zero included, is written in one
    buffer.
 
+`OpenZLCodec.encodeParallel` writes the same frame. Blocks do not depend on
+each other, so `convertBlocks` in `core/parallel.dart` hands them to
+isolates in turn, and the frame joins what they return. On the web, a
+conditional import takes `parallel_web.dart` instead.
 A `Plan` (`encoding/plan.dart`) is the stream a block stores plus the
 transforms that undo it, **in decoder order**: the transform the encoder
 applied first comes last. A plan made with `Plan.join` starts instead with

@@ -7,6 +7,8 @@ import 'dart:typed_data';
 import 'core/converter.dart';
 import 'core/format.dart';
 import 'core/limits.dart';
+import 'core/parallel.dart'
+    if (dart.library.js_interop) 'core/parallel_web.dart';
 import 'encoding/block.dart';
 import 'encoding/header.dart';
 import 'encoding/select.dart';
@@ -107,6 +109,28 @@ final class OpenZLEncoder extends ByteConverter {
     }
     return blockSize - blockSize % width;
   }
+}
+
+/// Encodes [input] to the frame [encoder] would write, its blocks spread
+/// over at most [isolates] isolates.
+Future<Uint8List> encodeParallel(
+  OpenZLEncoder encoder,
+  List<int> input,
+  int isolates,
+) async {
+  if (isolates < 1) {
+    throw ArgumentError('Expected 1 isolate or more');
+  }
+  _checkLength(input.length, encoder.maxInputSize);
+  final length = encoder._blockLength(input.length);
+  final src = toBytes(input);
+  final out = BytesBuilder(copy: false)
+    ..add(writeHeader(src.length, checksum: encoder.checksum));
+  final blocks =
+      await convertBlocks(src, length, isolates, encoder._encodeBlock);
+  blocks.forEach(out.add);
+  out.addByte(0); // No more blocks.
+  return out.takeBytes();
 }
 
 void _checkLength(int length, int? limit) {

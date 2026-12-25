@@ -197,6 +197,14 @@ The stream adapters collect the whole input and convert it when the stream
 closes, so their memory use grows with the input. With `maxInputSize` set,
 a stream fails at the chunk that passes the limit instead.
 
+`encodeParallel` writes the same frame in the background, its blocks spread
+over isolates. Four of them, the default, encode 4 MiB or more about three
+times as fast as `encode`:
+
+```dart
+final frame = await openzl.encodeParallel(bytes, isolates: 8);
+```
+
 ### Options
 
 `OpenZLCodec` takes every option. `OpenZLEncoder` and `OpenZLDecoder` take

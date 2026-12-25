@@ -1,6 +1,7 @@
 // Copyright (c) 2026, Sudipto Chandra
 // All rights reserved. Check LICENSE file for details.
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
@@ -14,6 +15,7 @@ import 'package:openzl/src/algorithms/transpose.dart';
 import 'package:openzl/src/core/checksum.dart';
 import 'package:openzl/src/core/format.dart';
 import 'package:openzl/src/core/limits.dart';
+import 'package:openzl/src/core/parallel_web.dart' as web;
 import 'package:openzl/src/encoding/backend.dart';
 import 'package:openzl/src/encoding/entropy.dart';
 import 'package:openzl/src/encoding/layout.dart';
@@ -348,6 +350,91 @@ void main() {
       final decoded = openzl.decode(encoded);
       encoded.fillRange(0, encoded.length, 0);
       expect(decoded, input);
+    });
+  });
+
+  group('Parallel encoding', () {
+    // Blocks of 1 MiB that differ: a counter, zeros, noise and a short rest.
+    Uint8List blocks(int length) {
+      final random = Random(33), out = Uint8List(length);
+      final words = ByteData.sublistView(out);
+      for (var i = 0; i + 4 <= min(length, 1 << 20); i += 4) {
+        words.setUint32(i, 1000 + 3 * i, Endian.little);
+      }
+      for (var i = 2 << 20; i < length; i++) {
+        out[i] = random.nextInt(256);
+      }
+      return out;
+    }
+
+    test('writes the frame that encode writes', () async {
+      for (final length in [0, 1, 1 << 20, (1 << 20) + 1, (3 << 20) + 77]) {
+        final input = blocks(length);
+        final frame = openzl.encode(input);
+        expect(await openzl.encodeParallel(input), frame);
+        for (final isolates in [1, 3, 9]) {
+          expect(
+            await openzl.encodeParallel(input, isolates: isolates),
+            frame,
+            reason: '$length bytes in $isolates isolates',
+          );
+        }
+      }
+    });
+    test('takes every option of the codec', () async {
+      final input = blocks(3 * 500000);
+      for (final codec in const [
+        OpenZLCodec(graph: OpenZLGraph.transpose, recordWidth: 3),
+        OpenZLCodec(graph: OpenZLGraph.fields, fields: [4, 1, 5]),
+        OpenZLCodec(graph: OpenZLGraph.zstd, level: 5, checksum: false),
+      ]) {
+        final frame = await codec.encodeParallel(input, isolates: 2);
+        expect(frame, codec.encode(input));
+      }
+    });
+    test('takes views and plain lists, and copies them at once', () async {
+      final input = blocks((1 << 20) + 9);
+      final frame = openzl.encode(Uint8List.sublistView(input, 5));
+      final view = openzl.encodeParallel(Uint8List.sublistView(input, 5));
+      final list = openzl.encodeParallel(input.sublist(5).toList());
+      input.fillRange(0, input.length, 7);
+      expect(await view, frame);
+      expect(await list, frame);
+    });
+    test('reports the errors of encode through its future', () async {
+      const strict = OpenZLCodec(maxInputSize: 1),
+          high = OpenZLCodec(level: 23);
+      final errors = <String, Future<Uint8List> Function()>{
+        'Invalid argument(s): Expected 1 isolate or more': () =>
+            openzl.encodeParallel([1], isolates: 0),
+        'Invalid argument (input[1]): Expected a byte: 256': () =>
+            openzl.encodeParallel([1, 256]),
+        'Invalid argument(s): Input exceeds limit': () =>
+            strict.encodeParallel([1, 2]),
+        'Invalid argument(s): Expected a level of 1 to 22': () =>
+            high.encodeParallel([1]),
+      };
+      for (final MapEntry(key: message, value: encode) in errors.entries) {
+        await expectLater(encode(), throwsWith<ArgumentError>(message));
+      }
+    });
+    test('without isolates, other events run between the blocks', () async {
+      final events = <String>[];
+      final src = Uint8List.fromList([1, 2, 3, 4, 5, 6, 7]);
+      final result = web.convertBlocks(src, 3, 4, (block) {
+        events.add('$block');
+        Timer.run(() => events.add('event'));
+        return block;
+      });
+      src.fillRange(0, 7, 0);
+      expect(await result, [
+        [1, 2, 3],
+        [4, 5, 6],
+        [7],
+      ]);
+      expect(events, ['[1, 2, 3]', 'event', '[4, 5, 6]', 'event', '[7]']);
+      // An empty input is one empty block.
+      expect(await web.convertBlocks(Uint8List(0), 3, 4, (b) => b), [isEmpty]);
     });
   });
 

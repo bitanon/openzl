@@ -33,6 +33,18 @@ Future<void> codecApi() async {
     true,
   );
 
+  // The same frame from several isolates, for an input of three blocks.
+  final large = Uint8List(5 << 19)..setAll(1 << 20, bytes);
+  final parallel = await runAsync(
+    'openzl.encodeParallel',
+    () => openzl.encodeParallel(large, isolates: 3),
+  );
+  check(
+    'parallel == whole',
+    parallel != null && same(parallel, openzl.encode(large)),
+    true,
+  );
+
   // Chunked conversion collects the whole input, then writes one frame.
   final chunks = <List<int>>[];
   final sink = openzl.encoder.startChunkedConversion(
