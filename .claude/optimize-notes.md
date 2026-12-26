@@ -68,12 +68,15 @@ where the two disagree.
   `WorkBudget` and was dropped. Trimming it to what the block may spend
   made none larger, and encodes large blocks of 14 to 20 fields 15-60%
   faster than planning them again to fit 64.
-- **Late fields of a plan replaced in a loop:** Dart 3.14.4 compiled
-  `while (plan.transforms > n && ...) { plan = ...; }` wrongly to native
-  code and left the loop after one pass (`--no-load-cse` cures it; the JIT
-  is right). Count in locals, as `splitPlan` does, and compare the frames
-  of `dart run` with those of an exe after changing how blocks are planned:
-  unit tests run in the JIT only.
+- **Late fields of a plan replaced in a loop:** Dart (3.0.7 to 3.15 beta)
+  drops the initializer of a `late` field that is read before a loop and
+  again in it, once the loop moves to another object: a wrong value or a
+  crash, in native code and in optimized JIT code.
+  `while (plan.transforms > n && ...) { plan = ...; }` left the loop after
+  one pass. Count in locals, as `splitPlan` does. After changing how blocks
+  are planned, compare the frames of an exe with those of one compiled with
+  `--extra-gen-snapshot-options=--no-optimize-lazy-initializer-calls`:
+  they must be equal.
 - **Margins only up to `fastLevel`:** a margin that favors the faster of two
   close plans lets a higher level write a larger frame, once Zstandard
   comes within it: float32 readings grew 14% at level 12, 32-bit codes 5%
