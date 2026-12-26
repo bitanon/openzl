@@ -1,8 +1,8 @@
-# _next_
+# 0.5.0
 
 The default codec finds fixed-width records on its own and compresses each
-of their fields separately, and writes smaller frames of images, sound,
-programs and many other files.
+of their fields separately, writes smaller frames of images, sound, programs
+and many other files, and can encode in isolates.
 
 - ✨ **New**
   - `OpenZLCodec.encodeParallel` writes the same frame as `encode` in the
@@ -10,60 +10,42 @@ programs and many other files.
     four encode 4 MiB or more about 3x as fast. The web has no isolates and
     encodes one block at a time.
 - 🔧 **Improvements**
-  - `OpenZLGraph.auto` looks for records of 3, 5 to 7 or 9 to 64 bytes in
-    blocks of 4 KiB or more, guesses their fields and stores each in
-    streams of its own, as `OpenZLGraph.fields` does with the widths you
-    name, when that saves a sixteenth. 1 MiB of 16-byte log records takes
-    203 KiB instead of 369, of 24-byte trades 111 KiB instead of 328, of
-    RGB pixels 352 KiB instead of 897, and of text lines of one width 91
-    KiB instead of 303. Records of 2, 4 and 8 bytes are read as integers,
-    as before. openzl 0.4.0 decodes these blocks, and Meta's C library does
-    too; openzl 0.3.0 does not.
-  - `auto`, `transpose` and `fields` also Huffman or FSE code the
-    differences between bytes, when that saves a sixteenth in a whole block
-    or a field. Three of four RGB photos shrink by 14% to 46%, grayscale
-    ones by 17% to 24%, 8-bit sound by 10% and many 16-bit WAV files by 2%
-    to 28%; an occasional file grows by up to 2%. The same decoders read
-    these blocks.
-  - Records of many fields take as many transforms as their fields need, up
-    to 1,024 a block instead of 64. With `fields`, 1 MiB of records of 16
-    integers takes 256 KiB instead of 359, of 20 sensors 265 instead of 547,
-    and small blocks of many fields shrink too. openzl 0.4.0 and Meta's C
-    library decode them.
-  - `auto` and `transpose` judge a block by more than its first 16 KiB,
-    which said little about files that begin with a header or repeat far
-    apart. With `auto`, programs and libraries take about a tenth less in
-    all, and some nearly a third less; JSON files take a fifth less.
+  - `OpenZLGraph.auto` finds records of 3, 5 to 7 or 9 to 64 bytes in blocks
+    of 4 KiB or more and compresses each field on its own, as
+    `OpenZLGraph.fields` does with the widths you name. 1 MiB of 16-byte log
+    records takes 203 KiB instead of 369, of 24-byte trades 111 instead of
+    328, of RGB pixels 352 instead of 897, and of text lines of one width 91
+    instead of 303. openzl 0.4.0 and Meta's C library decode these blocks;
+    openzl 0.3.0 does not.
+  - `auto`, `transpose` and `fields` also code the differences between
+    bytes. Three of four RGB photos shrink by 14% to 46%, grayscale ones by
+    17% to 24%, 8-bit sound by 10% and many 16-bit WAV files by 2% to 28%;
+    an occasional file grows by up to 2%.
+  - Records of many fields shrink further: with `fields`, 1 MiB of records
+    of 16 integers takes 256 KiB instead of 359, and of 20 sensors 265
+    instead of 547.
+  - `auto` and `transpose` judge a block by more than its first 16 KiB. With
+    `auto`, programs and libraries take about a tenth less in all, some
+    nearly a third less, and JSON files a fifth less.
   - `auto` compresses tables whose rows repeat whole, and integers of up to
     about 4,000 distinct values, much better: 1 MiB of 5,000 rows in random
     order takes 124 KiB instead of 416, and 256 KiB of 1,000 codes 83
-    instead of 118. The same decoders read all of these blocks.
-  - Above `level` 3, the default, `auto`, `transpose` and `fields` keep the
-    smaller of two plans that come close, so a higher level seldom writes a
-    larger frame: 1 MiB of float32 readings took 14% more at level 12 than
-    at 3, and of 32-bit codes 5% more at level 9; both now take the same.
-- ⚡ **Performance**
-  - On the x64 Dart VM (AOT), `auto` encodes 1 MiB of such records faster:
-    about 1.4x for the log records, 1.7x for the trades and 1.6x for the
-    RGB pixels and the text lines. Grayscale photos encode 1.2x to 3.5x
-    faster, and RGB photos between 1.3x faster and 2.1x slower.
-  - Smaller frames take longer to decode where more streams or passes undo
-    them: the log records 1.2x as long, 8-bit sound 1.7x, RGB pixels 1.9x
-    and RGB photos up to 2.6x. The trades decode 1.7x faster.
-  - Most other data encodes within a tenth of its time before. Small text
-    files whose bytes look like records take up to 1.7x as long, and
-    records that repeat whole, which LZ4 alone shrank 2 to 6 times, up to
-    10x.
-  - Zstandard now runs on more files, where it makes them smaller: 1,766
-    files of many kinds take 1.3x as long to encode in all, for frames 5%
-    smaller, and about as long to decode.
-  - With more transforms a block, `auto` encodes the records of 16 integers
-    2.5x and those of 20 sensors 1.8x faster, but the sensors take 2.8x as
-    long to decode. `fields` takes up to 2.6x as long to encode small blocks
-    of 20 fields or more, some of which end no smaller.
-  - Above level 3, comparing close plans makes `auto` take up to 1.4x as
-    long to encode records, integers and photos; text and most files take
-    the same.
+    instead of 118.
+  - A `level` above 3, the default, seldom writes a larger frame than a
+    lower one: 1 MiB of float32 readings took 14% more at level 12 than at
+    3, and now takes the same.
+- ⚡ **Performance** (`auto` against 0.4.0, on the x64 Dart VM, AOT)
+  - 1 MiB of log records, trades, RGB pixels or text lines of one width
+    encodes 1.3x to 1.5x faster, and grayscale photos up to 3.5x.
+  - Smaller frames can cost encoding time: 1,731 files of many kinds take
+    1.3x as long in all, for frames 5% smaller. RGB photos and small text
+    files take up to about 2x as long, records of 20 sensors 2.3x, and
+    tables whose rows repeat whole, which LZ4 alone encoded before, up to
+    18x.
+  - Most files decode as fast as before. Frames with more streams take
+    longer: log records 1.2x, 8-bit sound 1.7x, RGB pixels 1.9x, RGB photos
+    up to 2.6x and records of 20 sensors about 3x. Trades decode 1.5x
+    faster.
 
 # 0.4.0
 
